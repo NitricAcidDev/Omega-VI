@@ -668,6 +668,9 @@ struct Lanes {
     busy_primaries: usize,
     /// No backlog probes when no burst worker started.
     burst_threshold: Option<usize>,
+    /// Small requests a worker may take at once from a deep backlog ([`Lanes::take_more`]); 0: one
+    /// at a time.
+    together: usize,
     /// Threads currently waiting on `Scheduler::finished` (`queue` full / `close_lane`).
     finished_waiters: usize,
 }
@@ -716,6 +719,8 @@ struct Job {
     lane: u64,
     seq: u64,
     burst: bool,
+    /// Taken with another one of the same worker, which already counts as busy.
+    extra: bool,
     request: QueuedRequest,
     /// Its destination ([`Command::Read`]), taken when it has run.
     into: Option<Destination>,
@@ -857,6 +862,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 primary_workers: 0,
                 busy_primaries: 0,
                 burst_threshold: None,
+                together: together(std::env::var("OMEGA_STREAM_TOGETHER").ok().as_deref()),
                 finished_waiters: 0,
             }),
             work: Condvar::new(),
@@ -884,7 +890,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                 .name(name)
                 .spawn(move || {
                     READER_SLOT.set(reader);
-                    work(scheduler, helper, reader.0, guard && guard_reader(helper, reader.0, workers));
+                    work(scheduler, if helper { Role::Burst } else { Role::Primary }, reader.0, guard && guard_reader(helper, reader.0, workers));
                 })
                 .is_ok();
             slot += usize::from(started);
@@ -896,10 +902,30 @@ fn scheduler() -> Option<&'static Scheduler> {
             lanes.primary_workers = started;
             lanes.burst_threshold = threshold;
         }
+        let deep = deep_helpers(
+            std::env::var("OMEGA_STREAM_HELPERS").ok().as_deref(),
+            burst_started,
+            parallelism,
+            ram_gib,
+        );
+        let deep_started = (0..deep)
+            .filter(|i| {
+                let slot = slot + i;
+                std::thread::Builder::new()
+                    .name(format!("dstorage deep {i}"))
+                    .spawn(move || {
+                        // Past the reopened handles' slots: these share the file's own handle.
+                        READER_SLOT.set((slot, workers + burst));
+                        work(scheduler, Role::Deep, slot, false);
+                    })
+                    .is_ok()
+            })
+            .count();
         tracing::info!(
             workers = started,
             requested = workers,
             burst = burst_started,
+            deep = deep_started,
             burst_pending_reads = ?threshold,
             parallelism, ecores, ram_gib = ?ram_gib,
             topology_v2 = policy.topology_v2,
@@ -1078,7 +1104,8 @@ fn land_read(
 }
 
 /// Run the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) {
+fn work(scheduler: &'static Scheduler, role: Role, reader: usize, guard: bool) {
+    let burst = role != Role::Primary;
     crate::modules::placement::bind_background_ecores(true);
     static PRIORITY: OnceLock<(i32, bool)> = OnceLock::new();
     let (primary, auto) = *PRIORITY.get_or_init(|| {
@@ -1098,6 +1125,8 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
     let protect_aged = scheduling().land_protect && guard && reader == 0 && auto;
     let mut current = base;
     let _ = set_worker_priority(base, burst);
+    let mut more: VecDeque<Job> = VecDeque::new();
+    let mut done: Vec<(Job, Result<(), HRESULT>, u64)> = Vec::new();
     let mut lanes = scheduler.lock();
     loop {
         if lanes.reclaim_zlib {
@@ -1109,7 +1138,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             lanes = scheduler.lock();
             continue;
         }
-        let mut job = match lanes.start_for(burst, guard, &scheduler.work) {
+        let first = match lanes.start_as(role, guard, &scheduler.work) {
             Some(job) => job,
             None => {
                 if current != base {
@@ -1127,7 +1156,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                     if lanes.reclaim_zlib {
                         continue;
                     }
-                    if let Some(next) = lanes.start_for(burst, guard, &scheduler.work) {
+                    if let Some(next) = lanes.start_as(role, guard, &scheduler.work) {
                         next
                     } else {
                         lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
@@ -1139,9 +1168,14 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
                 }
             }
         };
+        lanes.take_more(&first, guard, &mut more);
         drop(lanes);
+        let mut next = Some(first);
+        lanes = loop {
+        let mut job = next.take().expect("a job for every turn");
         let shielded = shield && shield::eligible(burst, reader, &job);
-        let adaptive = adaptive_priority(auto, burst, shielded, reader);
+        // A deep helper stays below normal on every PC.
+        let adaptive = role != Role::Deep && adaptive_priority(auto, burst, shielded, reader);
         let priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
         if !shielded && priority != current && set_worker_priority(priority, burst) {
             current = priority;
@@ -1194,9 +1228,37 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         // Diagnostics takes a second mutex in stats::status_written.
         #[cfg(feature = "diagnostics")]
         drop(protection.take());
+        if let Some(mut job_after) = more.pop_front() {
+            // The status entries wait for the whole handful: a fraction of a millisecond, and one
+            // lock instead of one for each. Not for a large request.
+            done.push((job, result.map(drop), done_us));
+            if !small(&job_after.request) {
+                drop(protection.take());
+                let mut lanes = scheduler.lock();
+                for (job, result, done_us) in done.drain(..) {
+                    lanes.finish_at(&job, result, done_us);
+                }
+                // The first of them counted this worker as busy. It still is, with the large one:
+                // the helpers go by that count.
+                job_after.extra = false;
+                if !burst {
+                    lanes.busy_primaries += 1;
+                }
+                scheduler.wake_staging(&mut lanes);
+                if lanes.finished_waiters > 0 {
+                    scheduler.finished.notify_all();
+                }
+            }
+            next = Some(job_after);
+            continue;
+        }
         // Declare this guard last so even an unwind releases lanes first.
         let mut finished = shield::lock(&scheduler.lanes, &mut protection);
-        let sync_us = finished.finish_at(&job, result.map(drop), done_us);
+        let mut sync_us = None;
+        for (job, result, done_us) in done.drain(..) {
+            sync_us = finished.finish_at(&job, result, done_us).or(sync_us);
+        }
+        sync_us = finished.finish_at(&job, result.map(drop), done_us).or(sync_us);
         scheduler.wake_staging(&mut finished);
         if finished.finished_waiters > 0 {
             scheduler.finished.notify_all();
@@ -1207,18 +1269,89 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             if let Some(us) = sync_us {
                 score::sync_status(us);
             }
-            lanes = scheduler.lock();
+            break scheduler.lock();
         } else if let Some(us) = sync_us {
             drop(finished);
             score::sync_status(us);
-            lanes = scheduler.lock();
+            break scheduler.lock();
         } else {
-            lanes = finished;
+            break finished;
         }
+        };
+    }
+}
+
+/// What a worker is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Primary,
+    /// Helps from the burst threshold on, or with urgent work while the primaries are busy.
+    Burst,
+    /// Helps with a backlog of [`DEEP`] reads or more, below every thread of the game: it uses
+    /// processor time nobody else wants, and sleeps in ordinary play.
+    Deep,
+}
+
+/// Waiting reads that make a backlog deep. At a few tens of microseconds each, fewer than this are
+/// gone within a millisecond or two.
+const DEEP: usize = 64;
+/// Bytes a request may write to be taken together with others.
+const SMALL: u32 = 64 << 10;
+
+fn small(request: &Request) -> bool {
+    request.destination_size.max(request.source_size) <= SMALL
+}
+
+/// `OMEGA_STREAM_TOGETHER`: small requests a worker takes at once, 0 for one at a time.
+fn together(value: Option<&str>) -> usize {
+    value.and_then(|v| v.trim().parse().ok()).unwrap_or(8).min(32)
+}
+
+/// `OMEGA_STREAM_HELPERS`: workers for a deep backlog, beside the others. By default a third of the
+/// threads, where the pool is one that has helpers and the PC has memory for their scratch.
+fn deep_helpers(value: Option<&str>, burst: usize, threads: usize, ram_gib: Option<u64>) -> usize {
+    match value.and_then(|v| v.trim().parse::<usize>().ok()) {
+        Some(n) => n.min(16),
+        None if burst != 0 && ram_gib.is_some_and(|gb| gb >= 14) => (threads / 3).min(4),
+        None => 0,
     }
 }
 
 impl Lanes {
+    /// Whether [`DEEP`] reads or more wait.
+    fn deep(&self) -> bool {
+        let mut waiting = 0;
+        self.lanes.values().any(|lane| {
+            waiting += lane.reads.len();
+            waiting >= DEEP
+        })
+    }
+
+    fn start_as(&mut self, role: Role, guard: bool, work: &Condvar) -> Option<Job> {
+        if role == Role::Deep && !self.deep() {
+            return None;
+        }
+        self.start_for(role != Role::Primary, guard, work)
+    }
+
+    /// With a deep backlog, some small requests more for the worker that just took `first`: the same
+    /// ones, in the same order, that it would come back for one at a time. A large one ends the
+    /// handful.
+    fn take_more(&mut self, first: &Job, guard: bool, more: &mut VecDeque<Job>) {
+        if self.together < 2 || !small(&first.request) {
+            return;
+        }
+        while more.len() + 1 < self.together && self.deep() {
+            let Some(mut job) = self.start_read(first.burst, guard) else { return };
+            job.extra = true;
+            let large = !small(&job.request);
+            more.push_back(job);
+            if large {
+                return;
+            }
+        }
+    }
+
     /// Burst workers only admit work when queued reads build up past the burst
     /// threshold or a High/Realtime lane (`class >= 2`) is waiting while the
     /// primary workers are occupied. Declining due to low load must not mark
@@ -1386,6 +1519,7 @@ impl Lanes {
             lane: id,
             seq,
             burst,
+            extra: false,
             request,
             into,
             staging,
@@ -1405,7 +1539,7 @@ impl Lanes {
     }
 
     fn finish_at(&mut self, job: &Job, result: Result<(), HRESULT>, done_us: u64) -> Option<u64> {
-        if !job.burst {
+        if !job.burst && !job.extra {
             self.busy_primaries -= 1;
         }
         self.staged -= job.staging;
@@ -2797,6 +2931,7 @@ mod queue_tests {
             primary_workers: 2,
             busy_primaries: 0,
             burst_threshold: burst_threshold(2, 2, 12, false),
+            together: 0,
             finished_waiters: 0,
         }
     }
@@ -4649,6 +4784,160 @@ mod queue_tests {
 
     fn test_scheduler(lanes: Lanes) -> Scheduler {
         Scheduler { lanes: Mutex::new(lanes), work: Condvar::new(), finished: Condvar::new() }
+    }
+
+    fn push_small(lanes: &mut Lanes, id: u64, n: usize) {
+        for _ in 0..n {
+            push_read(lanes, id, 4096);
+        }
+    }
+
+    #[test]
+    fn a_deep_backlog_is_taken_by_the_handful_and_counts_one_busy_worker() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.together = 8;
+        lanes.lanes.insert(1, Lane::new(2, 512));
+        push_small(&mut lanes, 1, DEEP + 3);
+        let work = Condvar::new();
+        let first = lanes.start_as(Role::Primary, false, &work).unwrap();
+        let mut more = VecDeque::new();
+        lanes.take_more(&first, false, &mut more);
+        // Down to the edge of a deep backlog, no further.
+        assert_eq!(more.iter().map(|j| j.seq).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!((lanes.busy_primaries, lanes.lanes[&1].running.len()), (1, 4));
+        for job in std::iter::once(&first).chain(&more) {
+            lanes.finish(job, Ok(()));
+        }
+        assert_eq!((lanes.busy_primaries, lanes.lanes[&1].running.len()), (0, 0));
+        assert!(lanes.start_as(Role::Deep, false, &work).is_none());
+        push_small(&mut lanes, 1, 1);
+        let deep = lanes.start_as(Role::Deep, false, &work).unwrap();
+        assert_eq!((deep.burst, lanes.busy_primaries), (true, 0));
+        lanes.finish(&deep, Ok(()));
+    }
+
+    #[test]
+    fn a_large_request_ends_the_handful_and_never_starts_one() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.together = 8;
+        lanes.lanes.insert(1, Lane::new(2, 512));
+        push_small(&mut lanes, 1, 2);
+        push_read(&mut lanes, 1, 1 << 20);
+        push_small(&mut lanes, 1, DEEP * 2);
+        let mut more = VecDeque::new();
+        let first = lanes.start().unwrap();
+        lanes.take_more(&first, false, &mut more);
+        assert_eq!(more.iter().map(|j| j.request.source_size).collect::<Vec<_>>(), [4096, 1 << 20]);
+        for job in std::iter::once(first).chain(more.drain(..)) {
+            lanes.finish(&job, Ok(()));
+        }
+        lanes.lanes.insert(2, Lane::new(2, 512));
+        lanes.lanes.get_mut(&1).unwrap().reads.clear();
+        push_read(&mut lanes, 2, 1 << 20);
+        push_small(&mut lanes, 2, DEEP * 2);
+        let large = lanes.start().unwrap();
+        lanes.take_more(&large, false, &mut more);
+        assert!(more.is_empty());
+        lanes.finish(&large, Ok(()));
+    }
+
+    #[test]
+    fn the_helper_and_handful_switches() {
+        assert_eq!([None, Some("0"), Some("99"), Some("x")].map(together), [8, 0, 32, 8]);
+        assert_eq!(deep_helpers(None, 2, 12, Some(30)), 4);
+        assert_eq!(deep_helpers(None, 2, 8, Some(30)), 2);
+        assert_eq!(deep_helpers(None, 2, 12, Some(8)), 0);
+        assert_eq!(deep_helpers(None, 0, 12, Some(30)), 0);
+        assert_eq!(deep_helpers(Some("0"), 2, 12, Some(30)), 0);
+    }
+
+    /// A streaming burst through the real workers, the processor two thirds busy: a line for each
+    /// way to serve it. Run with optimisation (`CARGO_PROFILE_DEV_OPT_LEVEL=3`).
+    #[test]
+    #[ignore = "benchmark"]
+    fn burst_latency() {
+        const READS: usize = 12_000;
+        const LARGE_ONE_IN: usize = 100;
+        let path = std::env::temp_dir().join(format!("stream-burst-{}.bin", std::process::id()));
+        std::fs::write(&path, vec![7u8; 64 << 20]).unwrap();
+        let busy = std::thread::available_parallelism().map_or(4, |n| n.get()) * 2 / 3;
+        let stop = Arc::new(AtomicBool::new(false));
+        let turns = Arc::new(AtomicU64::new(0));
+        for _ in 0..busy {
+            let (stop, turns) = (stop.clone(), turns.clone());
+            std::thread::spawn(move || {
+                let mut n = 1u64;
+                while !stop.load(Ordering::Relaxed) {
+                    for _ in 0..10_000 {
+                        n = std::hint::black_box(n.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 1);
+                    }
+                    turns.fetch_add(1, Ordering::Relaxed);
+                }
+            });
+        }
+        for (deep, handful) in [(0, 0), (0, 8), (4, 0), (4, 8), (0, 0), (4, 8)] {
+            let mut lanes = test_lanes(96 << 20);
+            lanes.together = handful;
+            lanes.barrier_prio = true;
+            for id in 0..16 {
+                lanes.lanes.insert(id, Lane::new(2, 4160));
+            }
+            let s: &'static Scheduler = Box::leak(Box::new(test_scheduler(lanes)));
+            for i in 0..4 + deep {
+                let role = [Role::Primary, Role::Primary, Role::Burst, Role::Burst].get(i).copied().unwrap_or(Role::Deep);
+                std::thread::spawn(move || {
+                    READER_SLOT.set((i, 4));
+                    work(s, role, i, i == 0 || i == 2);
+                });
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(std::fs::File::open(&path).unwrap(), None));
+            let mut out = vec![0u8; READS * (16 << 10) + (READS / LARGE_ONE_IN + 1) * (1 << 20)];
+            let array = Instance::create(Object::new("dstorage status array", &STATUS_VTABLE), StatusArray::new(READS, false))
+                .cast::<Instance<StatusArray>>();
+            let mut at = 0;
+            let before = turns.load(Ordering::Relaxed);
+            let started = Instant::now();
+            // Submitted like the game does: batches of up to 4,095, a queue each.
+            for (n, id) in (0..READS).zip((0..16u64).flat_map(|q| std::iter::repeat_n(q, 1500))) {
+                let size: u32 = if n % LARGE_ONE_IN == 50 { 1 << 20 } else { 4096 << (n % 3) };
+                let request = Request {
+                    destination: out[at..].as_mut_ptr().cast(),
+                    source: file.cast_const(),
+                    offset: ((n * 65_536) % (60 << 20)) as u64,
+                    ..test_req(size, 0)
+                };
+                at += size as usize;
+                // SAFETY: the array lives to the end of the test.
+                unsafe { &*array }.state.begin(n);
+                add_ref_instance(array);
+                let into = larp_gpu::mips::destination(request.destination as usize, size as usize);
+                let pending = s.lock().lanes[&id].unsubmitted.clone();
+                s.enqueue(id, &pending, Command::Read(QueuedRequest::new(request), Some(into)));
+                let status = Status { array, index: n as u32, submitted: Stamp::now(), submitted_at: None, generation: 0, done_us: 0 };
+                s.enqueue(id, &pending, Command::Status(status));
+                if n % 1500 == 1499 || n + 1 == READS {
+                    s.submit_explicit(id);
+                }
+            }
+            let mut seen: Vec<f64> = Vec::new();
+            while seen.len() < READS {
+                // SAFETY: as above.
+                if unsafe { &*array }.state.entries[seen.len()].load(Ordering::Acquire) != E_PENDING {
+                    seen.push(started.elapsed().as_secs_f64() * 1e3);
+                } else {
+                    std::thread::sleep(Duration::from_micros(100));
+                }
+            }
+            let took = started.elapsed().as_secs_f64();
+            let rate = (turns.load(Ordering::Relaxed) - before) as f64 / took / busy as f64;
+            println!(
+                "deep {deep}, handful {handful}: median {:.1} ms, p95 {:.1} ms, all {:.1} ms, busy threads {rate:.0} turns/s",
+                seen[READS / 2], seen[READS * 95 / 100], took * 1e3
+            );
+        }
+        stop.store(true, Ordering::Relaxed);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
