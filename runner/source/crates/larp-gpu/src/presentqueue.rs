@@ -140,6 +140,13 @@ pub(crate) fn passed(number: u64) -> bool {
     MADE.get().is_none_or(|made| made.done() >= number)
 }
 
+/// The newest present sent, and the fence that says when the card is past it.
+pub(crate) fn newest() -> Option<(&'static ID3D12Fence, u64)> {
+    let made = MADE.get()?;
+    let number = made.state().presents;
+    Some((&made.shown, number))
+}
+
 /// Keeps `thing` until the card is past the next present.
 pub(crate) fn hold(thing: Box<dyn Any + Send>) {
     if let Some(made) = MADE.get() {
@@ -202,6 +209,9 @@ impl PresentQueue {
             if !overlaps() || crate::framewarp::active() {
                 graphics.Wait(&self.shown, number)?;
             }
+        }
+        if let Some(host) = crate::host::host() {
+            host.card_presents(&self.shown, number);
         }
         Ok(())
     }

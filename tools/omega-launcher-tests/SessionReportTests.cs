@@ -90,16 +90,16 @@ internal static class SessionReportTests
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 
         string Round(string name, int rounds, string mean, string error, string verdict) =>
-            $"{At(50)}  INFO larp_gpu::playtest: play test: round name=\"{name}\" rounds={rounds} off_ms=31.90 on_ms=30.80 off_slow=1 on_slow=0 draws=5120 mean_ms={mean} error_ms={error} off_fps=31.0 on_fps=32.2 verdict=\"{verdict}\"";
+            $"{At(50)}  INFO larp_gpu::playtest: play test: round name=\"{name}\" rounds={rounds} off_ms=31.90 on_ms=30.80 off_slow=1 on_slow=0 off_still_ms=2.10 on_still_ms=0.90 draws=5120 mean_ms={mean} error_ms={error} off_fps=31.0 on_fps=32.2 verdict=\"{verdict}\"";
         var tested = Parse(log.Concat(
         [
             Round("skip_sky_rays", 1, "-2.40", "inf", "not clear yet"),
-            Round("blas", 9, "+0.12", "0.40", "not clear yet"),
+            Round("reflex-sleep", 9, "+0.12", "0.40", "not clear yet"),
             Round("skip_sky_rays", 34, "-1.21", "0.18", "faster on"),
             Round("skip_sky_rays", 35, "-1.21", "0.18", "faster on")[..150],
         ]))?.Tests;
         check(tested is [{ Name: "skip_sky_rays", Rounds: 34, Milliseconds: -1.21, Error: 0.18, OnFps: 32.2, Verdict: "faster on" },
-            { Name: "blas", Milliseconds: 0.12 }], "play tests: the last whole line of each switch is its result, the best first");
+            { Name: "reflex-sleep", Milliseconds: 0.12 }], "play tests: the last whole line of each switch is its result, the best first");
         check(summary?.Tests.Length == 0, "play tests: none in a log without them");
         PlayLogsKept(check);
     }

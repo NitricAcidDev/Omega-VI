@@ -80,7 +80,7 @@ internal sealed partial class SessionLogParser
     private static partial Regex UpscalerMade();
     [GeneratedRegex(@"frame generation: on, \d+ generated to each frame of the title \((\d+x)\)", RegexOptions.CultureInvariant)]
     private static partial Regex GenerationOn();
-    [GeneratedRegex(@"name=""([a-z0-9_]{1,40})"" rounds=(\d+) .*?mean_ms=([+-]?\d+\.\d+) error_ms=(\d+\.\d+|inf) off_fps=(\d+\.\d+) on_fps=(\d+\.\d+) verdict=""([a-z ]{1,40})""", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"name=""([a-z0-9_-]{1,40})"" rounds=(\d+) .*?mean_ms=([+-]?\d+\.\d+) error_ms=(\d+\.\d+|inf) off_fps=(\d+\.\d+) on_fps=(\d+\.\d+) verdict=""([a-z ]{1,40})""", RegexOptions.CultureInvariant)]
     private static partial Regex TestRound();
 
     private readonly List<(int Frames, long Micros, double P99)> counted = [];
