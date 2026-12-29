@@ -898,6 +898,18 @@ pub struct RenderPhases {
     pub names: &'static [(u32, &'static str)],
 }
 
+/// What the title keeps about its sun shadows, only read (`apps/larp`, `hooks::shadow_watch`).
+#[derive(Debug, Clone, Copy)]
+pub struct SunShadows {
+    /// The cascades' distances, five floats: where the first begins, then where each of the
+    /// four ends, in metres from the camera.
+    pub splits: usize,
+    /// A byte of flags; `cascades_on` is the bit that is clear while ray tracing alone
+    /// makes the sun's shadows.
+    pub flags: usize,
+    pub cascades_on: u8,
+}
+
 /// The title's statements that a range of its graphics heap (regions R2 to
 /// R4) is written, for the heap as a card buffer (`larp_gpu` `heapfeed`).
 /// Each function is reached only by direct
@@ -1247,6 +1259,7 @@ pub struct Hooks {
     pub streamed: Option<StreamedChunks>,
     pub stream_pager: Option<StreamPager>,
     pub render_phases: Option<RenderPhases>,
+    pub sun_shadows: Option<SunShadows>,
     /// `frame_render_phases_create()`: builds every render phase once, in
     /// the session start that follows the start press. Its constructors
     /// create the title's second batch of pipelines, and it ends by
@@ -1547,6 +1560,9 @@ const HOOKS: &[Hooks] = &[Hooks {
         entry: &[0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x05, 0x2D, 0x9E, 0x86, 0x04],
         rip_relative: &[7],
     }),
+    // The per-frame cascade update at 0x146_DA20 writes both; 0x97_DB60 multiplies the
+    // distances by 0.001 while the flag is clear.
+    sun_shadows: Some(SunShadows { splits: 0x84D_DB40, flags: 0x84D_DA00, cascades_on: 0x10 }),
     render_phases: Some(RenderPhases {
         // Two loads from the record (`mov edx, [rcx+18h]`, `mov rax,
         // [rcx+8]`); a third and a jump follow.
