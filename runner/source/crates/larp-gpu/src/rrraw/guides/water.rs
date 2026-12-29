@@ -547,12 +547,16 @@ mod tests {
         let step = 32.0f32 / 63.0;
         let plain = decoded(&texels, None, 0.0);
         assert_eq!(plain[3], 0x3810);
-        assert_eq!(plain[4..8], [0x3c00; 4]);
+        // The upper two bits are of the kind of water, and its rays are traced whichever are set. With
+        // none of the six below, it is the smoothest there is: the same normal, and no roughness.
+        assert_eq!(plain[4..7], plain[..3]);
+        assert_eq!(plain[7], 0);
         assert_eq!(plain[11], 0x3c00);
         assert!(plain[1] > 0x3800 && plain[0] & 0x7fff < 0x1600);
         let card = decoded(&texels, Some(-step), 0.0);
         assert!(card[3] <= 1, "{card:x?}");
-        assert_eq!(card[4..8], [0x3c00; 4]);
+        assert_eq!(card[4..7], plain[..3]);
+        assert_eq!(card[7], 0);
         assert!((0x37df..=0x37e0).contains(&card[11]), "{card:x?}");
         assert_eq!(decoded(&texels, None, -step), card);
         assert_ne!(card, plain);
