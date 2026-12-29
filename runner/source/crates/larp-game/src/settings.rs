@@ -205,6 +205,12 @@ impl Target {
             Target::Controller(ControllerOption::Touchpad) => Some("map and swipes"),
             Target::Controller(ControllerOption::TouchInvert | ControllerOption::MuteButton | ControllerOption::WantedStars | ControllerOption::SwipeHoldUp | ControllerOption::SwipeHoldDown | ControllerOption::SwipeHoldLeft | ControllerOption::SwipeHoldRight | ControllerOption::AlwaysOnStiffness) => Some("off"),
             Target::Controller(ControllerOption::TouchSpeed) => Some("5"),
+            Target::Controller(ControllerOption::GyroAim | ControllerOption::GyroInvert) => Some("off"),
+            Target::Controller(ControllerOption::GyroSensitivity) => Some("2x"),
+            Target::Controller(ControllerOption::GyroVertical) => Some("100%"),
+            Target::Controller(ControllerOption::GyroAxis) => Some("yaw and roll"),
+            Target::Controller(ControllerOption::GyroPause) => Some("none"),
+            Target::Controller(ControllerOption::GyroSteady) => Some("medium"),
             Target::Controller(ControllerOption::SpeakerVolume | ControllerOption::TriggerStrength) => Some("10"),
             Target::Controller(ControllerOption::LightBarColor) => Some("controller's own"),
             Target::Controller(ControllerOption::JasonLightBar | ControllerOption::LuciaLightBar) => Some("light bar color"),
@@ -362,11 +368,27 @@ pub enum ControllerOption {
     /// A light, steady resistance on both triggers while the title sets none
     /// on them: 1 to 10, off unless chosen.
     AlwaysOnStiffness,
+    /// Turning the pad turns the view: 0 off, 1 while the left trigger is
+    /// held, 2 always. Off unless chosen.
+    GyroAim,
+    /// Times the pad's own rotation the view turns: 2 unless chosen.
+    GyroSensitivity,
+    /// Up and down, as a part of the sideways sensitivity: 1 unless chosen.
+    GyroVertical,
+    /// What turns the view sideways: 0 yaw and roll, 1 yaw, 2 roll.
+    GyroAxis,
+    /// Up and down swapped: off unless chosen.
+    GyroInvert,
+    /// What stops the gyro for a moment: 0 nothing, 1 a finger on the
+    /// touchpad, 2 the right stick.
+    GyroPause,
+    /// Degrees a second under which motion is steadied: 2 unless chosen, 0 off.
+    GyroSteady,
 }
 
 impl ControllerOption {
     /// How many there are: each has its number, from 0.
-    pub const COUNT: usize = ControllerOption::AlwaysOnStiffness as usize + 1;
+    pub const COUNT: usize = ControllerOption::GyroSteady as usize + 1;
 }
 
 /// One of the title's screen effects the layer can leave out ([`Target::ScreenEffect`]).
@@ -657,6 +679,18 @@ const STIFFNESS_LEVELS: &[Choice] = &[
     c("off", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0),
     c("8", 8.0), c("9", 9.0), c("10", 10.0),
 ];
+
+const GYRO_ACTIVE: &[Choice] = &[c("off", 0.0), c("while aiming", 1.0), c("always", 2.0)];
+const GYRO_SPEEDS: &[Choice] = &[
+    c("0.5x", 0.5), c("1x", 1.0), c("1.5x", 1.5), c("2x", 2.0), c("2.5x", 2.5), c("3x", 3.0), c("4x", 4.0),
+    c("5x", 5.0), c("6x", 6.0), c("8x", 8.0), c("10x", 10.0),
+];
+const GYRO_VERTICALS: &[Choice] =
+    &[c("25%", 0.25), c("50%", 0.5), c("75%", 0.75), c("100%", 1.0), c("125%", 1.25), c("150%", 1.5)];
+const GYRO_AXES: &[Choice] = &[c("yaw and roll", 0.0), c("yaw", 1.0), c("roll", 2.0)];
+const GYRO_PAUSES: &[Choice] = &[c("none", 0.0), c("touchpad touch", 1.0), c("right stick", 2.0)];
+/// Degrees a second under which motion is steadied.
+const GYRO_STEADY: &[Choice] = &[c("off", 0.0), c("low", 1.0), c("medium", 2.0), c("high", 3.0)];
 
 /// Trigger Strength's levels, which each trigger's own strength shares: 10
 /// is as on PS5, 11 to 20 stronger, up to the controller's full at 20.
@@ -1841,6 +1875,76 @@ pub const SETTINGS: &[Setting] = &[
         about: "Not on PS5, uses more battery. Steady resistance on both triggers, 10 is full. Adds to light game effects. Off in menus, the map and F10.",
         target: Target::Controller(ControllerOption::AlwaysOnStiffness),
         choices: STIFFNESS_LEVELS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_aiming",
+        page: Page::Controller,
+        label: "Gyro aiming",
+        about: "Turn the controller to turn the camera, like a mouse. Needs a controller with a gyroscope, such as a DualSense or DualShock 4.",
+        target: Target::Controller(ControllerOption::GyroAim),
+        choices: GYRO_ACTIVE,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_sensitivity",
+        page: Page::Controller,
+        label: "Gyro sensitivity",
+        about: "How far the camera turns for each turn of the controller. 2x turns twice as far as your hands.",
+        target: Target::Controller(ControllerOption::GyroSensitivity),
+        choices: GYRO_SPEEDS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_vertical",
+        page: Page::Controller,
+        label: "Gyro vertical ratio",
+        about: "Up and down speed compared with sideways speed. 50% makes up and down half as fast.",
+        target: Target::Controller(ControllerOption::GyroVertical),
+        choices: GYRO_VERTICALS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_axis",
+        page: Page::Controller,
+        label: "Gyro turn axis",
+        about: "Which movement turns the camera sideways: turning the controller (yaw), leaning it (roll), or either.",
+        target: Target::Controller(ControllerOption::GyroAxis),
+        choices: GYRO_AXES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_invert",
+        page: Page::Controller,
+        label: "Invert gyro up and down",
+        about: "Tilting the controller up looks down.",
+        target: Target::Controller(ControllerOption::GyroInvert),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_pause",
+        page: Page::Controller,
+        label: "Gyro pause",
+        about: "Holds the camera still while you touch the touchpad or use the right stick, so you can move your hands back.",
+        target: Target::Controller(ControllerOption::GyroPause),
+        choices: GYRO_PAUSES,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "controller_gyro_steady",
+        page: Page::Controller,
+        label: "Gyro steady hand",
+        about: "Calms small shakes of your hands. Quick movements are not slowed or delayed.",
+        target: Target::Controller(ControllerOption::GyroSteady),
+        choices: GYRO_STEADY,
         when: When::Now,
         env: None,
     },

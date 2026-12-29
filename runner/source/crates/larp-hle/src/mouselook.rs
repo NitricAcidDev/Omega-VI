@@ -144,6 +144,13 @@ impl LookMotion {
 // Screen data is available independently of native mouse aim and menu hooks.
 static SCREENS: AtomicUsize = AtomicUsize::new(0);
 static BASE: AtomicUsize = AtomicUsize::new(0);
+/// The image whose look is hooked, for the mouse ([`BASE`]) or the gyro alone.
+static LOOK_BASE: AtomicUsize = AtomicUsize::new(0);
+/// The gyro's degrees for this engine tick, which a second camera gets too:
+/// the block, when (µs, engine ms), heading and pitch in degrees.
+static GYRO_LATCH: std::sync::Mutex<(usize, u64, u32, [f32; 2])> = std::sync::Mutex::new((0, 0, 0, [0.0; 2]));
+/// When the look last asked for the gyro (µs since start).
+static LAST_GYRO_LOOK_US: AtomicU64 = AtomicU64::new(0);
 static AFTER: AtomicUsize = AtomicUsize::new(0);
 static SENS_BITS: AtomicU32 = AtomicU32::new(0);
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
@@ -225,6 +232,18 @@ pub fn install_for(blake3_hex: &str, base: usize) {
         // SAFETY: the image of [`BUILD`] at `base`, before the title runs.
         Some(aim) => unsafe { install(base, aim.sensitivity, aim.invert_y, aim.menus) },
     }
+    // The gyro turns the view through the same look, with or without the mouse.
+    if blake3_hex == BUILD && crate::modules::gameinput::gyro::allowed() {
+        if LOOK_BASE.load(Ordering::Acquire) == 0 {
+            // SAFETY: as above.
+            if let Err(e) = unsafe { hook_look(base) } {
+                tracing::warn!("gyro aiming: through the right stick, the look's entry is not the code expected: {e}");
+            }
+        }
+        crate::modules::gameinput::gyro::set_direct(LOOK_BASE.load(Ordering::Acquire) != 0);
+    } else if blake3_hex != BUILD {
+        tracing::info!("gyro aiming: through the right stick (no look hook for this build)");
+    }
     if aim.is_none() && blake3_hex == BUILD {
         let truekeys = crate::runtime::image_path(base).is_some_and(|exe| exe.parent().is_some_and(truekeys_in));
         if truekeys {
@@ -257,17 +276,9 @@ pub unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, men
     let sens = sensitivity.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(DEFAULT_SENS).clamp(0.00005, 0.05);
     SENS_BITS.store(sens.to_bits(), Ordering::Relaxed);
     INVERT_Y.store(invert_y, Ordering::Relaxed);
-    let stub = match callhook::after_stub(look_returned) {
-        Ok(stub) => stub,
-        Err(e) => {
-            tracing::warn!("mouse aiming: not in, its return stub was not made: {e}");
-            return;
-        }
-    };
-    AFTER.store(stub, Ordering::Relaxed);
     BASE.store(base, Ordering::Release);
-    // SAFETY: the caller's promise; `hook_entry` compares the prologue first.
-    match unsafe { callhook::hook_entry(base + LOOK_PULL, &LOOK_PULL_PROLOGUE, look_entered) } {
+    // SAFETY: the caller's promise.
+    match unsafe { hook_look(base) } {
         Ok(()) => {
             tracing::info!(
                 at = format_args!("{:#x}", PREFERRED + LOOK_PULL),
@@ -286,6 +297,21 @@ pub unsafe fn install(base: usize, sensitivity: Option<f32>, invert_y: bool, men
             tracing::warn!("mouse aiming: not in, the look's entry is not the code expected: {e}");
         }
     }
+}
+
+/// Hooks the look of the image at `base`.
+///
+/// # Safety
+/// As [`install`].
+unsafe fn hook_look(base: usize) -> Result<(), String> {
+    let stub = callhook::after_stub(look_returned).map_err(|e| format!("no return stub: {e}"))?;
+    AFTER.store(stub, Ordering::Relaxed);
+    LOOK_BASE.store(base, Ordering::Release);
+    // SAFETY: the caller's promise; `hook_entry` compares the prologue first.
+    unsafe { callhook::hook_entry(base + LOOK_PULL, &LOOK_PULL_PROLOGUE, look_entered) }.map_err(|e| {
+        LOOK_BASE.store(0, Ordering::Release);
+        e.to_string()
+    })
 }
 
 unsafe extern "C" fn look_entered(regs: *mut Regs) {
@@ -318,13 +344,24 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
         let s34 = (block as *const u8).add(0x34).cast::<f32>().read_unaligned();
         count == 0 || (s20 == 0.0 && s24 == 0.0) || (s30 == 0.0 && s34 == 0.0)
     };
-    let base = BASE.load(Ordering::Relaxed);
+    let base = LOOK_BASE.load(Ordering::Relaxed);
     // SAFETY: `ENGINE_TIME_MS` lies in the mapped title image when `base != 0`.
     let now_ms = if base != 0 {
         unsafe { ((base + ENGINE_TIME_MS) as *const u32).read_unaligned() }
     } else {
         0
     };
+    // Omega: the gyro's rotation, with or without the mouse.
+    if !block_locked {
+        // SAFETY: `block` is the live `LookInputBlock` the look just filled.
+        let _ = std::panic::catch_unwind(|| unsafe { add_gyro(block, now_ms) });
+    } else {
+        let _ = crate::modules::gameinput::gyro::take();
+    }
+    // Hooked for the gyro alone: the rest is the mouse's.
+    if BASE.load(Ordering::Relaxed) == 0 {
+        return;
+    }
     // A secondary camera can be idle while the live camera still needs
     // this tick's counts. Publish the same decision to routing and FrameWarp.
     let mut tick = TICK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -375,6 +412,111 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
             (block as *mut u8).add(0x94).write(1);
         }
     });
+}
+
+/// Adds the gyro's degrees since the last look to `block`'s heading and pitch.
+///
+/// # Safety
+/// `block` is a live `LookInputBlock`.
+unsafe fn add_gyro(block: u64, engine_ms: u32) {
+    let now = now_us();
+    let last = LAST_GYRO_LOOK_US.swap(now, Ordering::Relaxed);
+    let mut latch = GYRO_LATCH.lock().unwrap_or_else(|e| e.into_inner());
+    let (last_block, last_us, last_ms, held) = *latch;
+    let degrees = if share_latched(last_block, block as usize, last_us, now, last_ms, engine_ms) {
+        held
+    } else {
+        let degrees = crate::modules::gameinput::gyro::take();
+        // What piled up while no camera looked (a pause, a locked scene) is
+        // not applied, nor anything outside play.
+        let degrees = if degrees == [0.0; 2]
+            || now.saturating_sub(last) >= MINIGAME_LOCK_US
+            || !gyro_may_look()
+        {
+            [0.0; 2]
+        } else {
+            crate::modules::gameinput::gyro::given(degrees);
+            degrees
+        };
+        *latch = (block as usize, now, engine_ms, degrees);
+        degrees
+    };
+    if degrees == [0.0; 2] {
+        return;
+    }
+    // The zoom scales, so that a scope turns slower, as for the mouse.
+    let zoom = |at: usize| {
+        // SAFETY: the block's two look scales.
+        let z = unsafe { (block as *const u8).add(at).cast::<f32>().read_unaligned() };
+        if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
+    };
+    let (dh, dp) = (degrees[0].to_radians() * zoom(0x30), degrees[1].to_radians() * zoom(0x34));
+    // SAFETY: the caller's block; the fields the mouse writes.
+    unsafe {
+        let heading = (block as *mut u8).cast::<f32>();
+        let pitch = (block as *mut u8).add(0x04).cast::<f32>();
+        let (h, p) = (heading.read_unaligned(), pitch.read_unaligned());
+        heading.write_unaligned(if h.is_finite() { h + dh } else { dh });
+        pitch.write_unaligned(if p.is_finite() { p + dp } else { dp });
+        (block as *mut u8).add(0x8c).cast::<f32>().write_unaligned(1.0);
+        (block as *mut u8).add(0x90).cast::<u32>().write_unaligned(engine_ms);
+        (block as *mut u8).add(0x94).write(1);
+    }
+}
+
+/// The player plays: no menu, map, pause, wheel or phone, F10 closed and the
+/// game's window in front.
+fn gyro_may_look() -> bool {
+    pad_gameplay()
+        && !crate::modules::gameinput::f10_open()
+        && !larp_gpu::pipeline::holding_input()
+        && crate::native_actions::our_window_in_front()
+        && !phone_shown()
+}
+
+/// The title's "cellphone" interface part.
+const HUD_CELLPHONE: u32 = 0xc44a_10d7;
+/// Shown this long without a break, the part does not tell whether the phone
+/// is out, and is not asked again.
+const PHONE_TOO_LONG_US: u64 = 180_000_000;
+
+/// The phone is on screen. `OMEGA_GYRO_PHONE=0` does not ask.
+fn phone_shown() -> bool {
+    static SINCE: AtomicU64 = AtomicU64::new(0);
+    static NOT_TELLING: AtomicBool = AtomicBool::new(false);
+    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let base = SCREENS.load(Ordering::Acquire);
+    if base == 0
+        || NOT_TELLING.load(Ordering::Relaxed)
+        || *OFF.get_or_init(|| std::env::var("OMEGA_GYRO_PHONE").is_ok_and(|v| v.trim() == "0"))
+    {
+        return false;
+    }
+    // SAFETY: `SCREENS` is set only for the image of [`BUILD`].
+    let shown = unsafe {
+        hud_table(base).and_then(|(entries, count)| hud_comp_visible(base, entries, count, HUD_CELLPHONE))
+    }
+    .unwrap_or(false);
+    if !shown {
+        if SINCE.swap(0, Ordering::Relaxed) != 0 {
+            tracing::debug!("gyro aiming: the phone is away");
+        }
+        return false;
+    }
+    let now = now_us();
+    let since = SINCE.load(Ordering::Relaxed);
+    if since == 0 {
+        SINCE.store(now, Ordering::Relaxed);
+        static FIRST: AtomicBool = AtomicBool::new(true);
+        if FIRST.swap(false, Ordering::Relaxed) {
+            tracing::info!("gyro aiming: held while the phone's interface shows");
+        }
+    } else if now.saturating_sub(since) > PHONE_TOO_LONG_US {
+        NOT_TELLING.store(true, Ordering::Relaxed);
+        tracing::warn!("gyro aiming: the phone's interface shows without end, no longer held for it");
+        return false;
+    }
+    true
 }
 
 /// Decides whether a secondary camera block should reuse the latched delta from

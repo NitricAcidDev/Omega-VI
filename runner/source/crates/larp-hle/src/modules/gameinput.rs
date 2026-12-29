@@ -35,6 +35,7 @@ use crate::{HleExport, HleModule};
 pub(crate) mod endpoint;
 mod engine_haptics;
 mod feedback;
+pub(crate) mod gyro;
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
