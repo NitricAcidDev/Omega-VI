@@ -1,4 +1,4 @@
-//! `LARP_OBJECT_DIRECT=1` (opt-in, default off; LarpCity #5707, after Nipeno's
+//! `LARP_OBJECT_DIRECT=1` (and unset where `crate::directwrites` asks for it; LarpCity #5707, after Nipeno's
 //! `RicerBoy/DropItLikeItsHot#289` design): a buffer object's copy in card
 //! memory the CPU maps (`Shadow::uploaded_copy`), and the whole object
 //! written there in place at first use and at a write lock's close, where
@@ -45,7 +45,7 @@ pub(super) struct Direct {
     /// newest write in place.
     marks: [AtomicU64; 2],
     /// Held while bytes are written in place (and by the check), so two
-    /// closes write in turn. Taken with `OWNED_SENDS` held, in that order only.
+    /// closes write in turn. `OWNED_SENDS` is never taken while it is held.
     lock: Mutex<()>,
 }
 
@@ -109,6 +109,9 @@ pub(super) struct Write<'a> {
 pub(super) fn begin(shadow: &Arc<Shadow>, why: crate::bufobj::Sent) -> Option<Write<'_>> {
     let direct = shadow.object_direct.as_deref()?;
     let object = shadow.uploaded.as_deref()?;
+    if !crate::directwrites::now() {
+        return None;
+    }
     let _sends = OWNED_SENDS.lock().unwrap_or_else(|e| e.into_inner());
     let (finished, cut) = (crate::host::finished(), crate::heapfeed::direct_cut());
     let Some(writing) = direct.reserve(finished, cut, crate::heapfeed::post_cut()) else {
