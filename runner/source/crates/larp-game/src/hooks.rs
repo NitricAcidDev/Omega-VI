@@ -1340,6 +1340,9 @@ pub struct Hooks {
     /// people are asked for) and the value times s squared (+0xC30: the mip bands' distances). The
     /// float comes in xmm0, the sizes in edx and r8d.
     pub stream_scale: Option<Function>,
+    /// `stream_view_fill_q(view, source)` (0x770B10): fills a scanned view, with [`Self::stream_scale`]'s
+    /// value at +0xC28, +0xC2C and +0xC30.
+    pub stream_view: Option<Function>,
     pub settings: Option<SettingsManager>,
     pub copy_back: Option<CopyBack>,
     pub mip_counts: Option<MipCounts>,
@@ -1830,6 +1833,12 @@ const HOOKS: &[Hooks] = &[Hooks {
     stream_scale: Some(Function {
         rva: 0x77_0D80,
         entry: &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x30, 0x08, 0x00, 0x00],
+        rip_relative: &[],
+    }),
+    // Three pushes, the frame, vmovaps [rsp+60h], xmm7.
+    stream_view: Some(Function {
+        rva: 0x77_0B10,
+        entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x70, 0xC5, 0xF8, 0x29, 0x7C, 0x24, 0x60],
         rip_relative: &[],
     }),
     stream_speed: Some(Function {
