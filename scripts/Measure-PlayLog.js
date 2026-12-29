@@ -12,7 +12,7 @@ function distribution(values) {
 async function measure(lines, start = "", end = "") {
   const play = [], light = [], hitches = [], waits = [], cards = [], memory = [];
   const slow = [], workers = new Map(), zones = new Map();
-  const raw = { engaged: 0, fallback: 0, mismatch: 0, lastRefusalCounter: 0 };
+  const raw = { engaged: 0, fallback: 0, mended: 0, mismatch: 0, lastRefusalCounter: 0 };
   let matchedBytes = 0, first, last, workerConfig, unknown = 0;
   const fields = line => Object.fromEntries(
     Array.from(line.matchAll(/\b(\w+)=(-?\d+(?:\.\d+)?)(?=\s|$)/g), m => [m[1], Number(m[2])]));
@@ -27,6 +27,9 @@ async function measure(lines, start = "", end = "") {
       if (line.includes("matched=false")) raw.mismatch++;
       else if (line.includes("raw=true")) { raw.engaged++; matchedBytes += Buffer.byteLength(line); }
       else raw.fallback++;
+    } else if (line.includes("LARP_RR_RAW_SUMMARY")) {
+      const f = line.match(/raw=(\d+) fallback=(\d+) mended=(\d+)/).slice(1).map(Number);
+      raw.engaged += f[0]; raw.fallback += f[1]; raw.mended += f[2];
     } else if (line.includes("LARP_RR_RAW_REFUSED")) {
       raw.lastRefusalCounter = fields(line).n;
     } else if (line.includes("draws/frame; dropped per frame")) {

@@ -708,13 +708,15 @@ struct BeerPasses {
     siblings: u8,
     rays: bool,
     energy: u32,
+    /// Energy passes that went by the ray words of an earlier frame.
+    stood_in: u32,
     layers: u32,
     layer_attempts: u32,
 }
 
 impl BeerPasses {
     fn ready(self) -> bool {
-        self.energy == 1 && EVERY_FRAME.into_iter().all(|program| self.siblings & program_bit(program) != 0)
+        self.energy == 1 && self.stood_in == 0 && EVERY_FRAME.into_iter().all(|program| self.siblings & program_bit(program) != 0)
     }
 
     fn note(&mut self, note: BootNote) -> Option<Taint> {
@@ -728,9 +730,9 @@ impl BeerPasses {
                 self.siblings |= bit;
             }
             BootNote::Producer(Producer::Rays) => self.rays = true,
-            BootNote::Producer(Producer::Energy) if self.rays => self.energy += 1,
             BootNote::Producer(Producer::Energy) => {
-                return Some(Taint::Refused("opaque ray words did not submit before the energy resolve"));
+                self.energy += 1;
+                self.stood_in += u32::from(!self.rays);
             }
             BootNote::Producer(Producer::Layer { recorded }) => {
                 self.layer_attempts += 1;
@@ -835,6 +837,23 @@ impl BeerWork {
         }
     }
 
+    /// Why a frame that was `judged` is not a whole raw one, for the summary.
+    fn fallback(&self, judged: Judged) -> Option<&'static str> {
+        Some(match (judged, self.failure()) {
+            (Judged::Later | Judged::Gap | Judged::Clean, _) => return None,
+            (Judged::Unready, _) => "a program is still being made",
+            (Judged::Unfiltered, _) => "Ray Reconstruction did not run",
+            (Judged::Flawed, Some(Taint::Refused(why))) => why,
+            (Judged::Flawed, Some(Taint::Stamp)) => "the distances are of another frame",
+            (Judged::Flawed, Some(_)) => "another pass went wrong",
+            (Judged::Flawed, None) if !self.hit() => "cleaned without distances",
+            (Judged::Flawed, None) if self.completed.stood_in > 0 => "the ray words are of an earlier frame",
+            (Judged::Flawed, None) if self.completed.energy == 0 => "no energy pass",
+            (Judged::Flawed, None) if self.completed.energy > 1 => "more than one energy pass",
+            (Judged::Flawed, None) => "a program of the title's own ran",
+        })
+    }
+
     /// What is wrong with the picture the frame shows.
     fn failure(&self) -> Option<Taint> {
         self.failure
@@ -900,25 +919,16 @@ impl BeerWork {
             if self.stamp_logged.replace(verdict) == Some(verdict) {
                 return;
             }
-            // A matching stamp alone does not prove that raw reconstruction engaged.
-            // Keep the fallback records available even in a release log.
-            macro_rules! verdict {
-                ($level:expr) => {
-                    tracing::event!($level,
-                        frame = self.frame.sequence, generation = self.frame.generation,
-                        serial = self.frame.id, matched, raw, energy = self.completed.energy,
-                        layers_ok, layers_attempted,
-                        evaluate = self.picture.id,
-                        hit = self.hit(), reconstructed = self.reconstructed(), siblings = self.completed.siblings,
-                        "LARP_RR_RAW_STAMP_VERDICT"
-                    )
-                };
-            }
-            if matched && raw {
-                verdict!(tracing::Level::DEBUG);
-            } else {
-                verdict!(tracing::Level::INFO);
-            }
+            // A matching stamp alone does not prove that raw reconstruction engaged. A release log has
+            // these by their number ([`Tally`]).
+            tracing::debug!(
+                frame = self.frame.sequence, generation = self.frame.generation,
+                serial = self.frame.id, matched, raw, energy = self.completed.energy,
+                stood_in = self.completed.stood_in, layers_ok, layers_attempted,
+                evaluate = self.picture.id,
+                hit = self.hit(), reconstructed = self.reconstructed(), siblings = self.completed.siblings,
+                "LARP_RR_RAW_STAMP_VERDICT"
+            );
         }
     }
 }
@@ -939,7 +949,57 @@ const KEPT: u64 = 64;
 /// Reports kept for evaluates nothing is known of yet: more than are ever under way.
 const EARLY: usize = 32;
 
+/// How the frames of the last while were judged, for one line of the log.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Tally {
+    raw: u32,
+    /// Menus, interiors and frames without a picture of their own.
+    untraced: u32,
+    /// Frames that were not whole, whose reflections still had their energy, by the ray words of an
+    /// earlier frame.
+    mended: u32,
+    fallbacks: Vec<(&'static str, u32)>,
+}
+
+impl Tally {
+    const fn new() -> Self {
+        Self { raw: 0, untraced: 0, mended: 0, fallbacks: Vec::new() }
+    }
+
+    fn count(&mut self, judged: Judged, work: Option<&BeerWork>) {
+        match judged {
+            Judged::Later => {}
+            Judged::Clean => self.raw += 1,
+            Judged::Gap => self.untraced += 1,
+            Judged::Unready | Judged::Flawed | Judged::Unfiltered => {
+                let Some((work, why)) = work.and_then(|work| Some((work, work.fallback(judged)?))) else { return };
+                self.mended += u32::from(work.completed.energy > 0 && work.completed.stood_in > 0);
+                match self.fallbacks.iter_mut().find(|(known, _)| *known == why) {
+                    Some((_, n)) => *n += 1,
+                    None => self.fallbacks.push((why, 1)),
+                }
+            }
+        }
+    }
+
+    /// Nothing to tell of a while in menus.
+    fn line(&self) -> Option<String> {
+        let fallback: u32 = self.fallbacks.iter().map(|(_, n)| n).sum();
+        if self.raw + fallback == 0 {
+            return None;
+        }
+        let why = self.fallbacks.iter().map(|(why, n)| format!("{why}: {n}")).collect::<Vec<_>>().join("; ");
+        Some(format!(
+            "raw={} fallback={fallback} mended={} untraced={} why=\"{why}\"", self.raw, self.mended, self.untraced
+        ))
+    }
+}
+
+/// How often the log is told ([`Tally`]).
+const TOLD_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+
 struct Beer {
+    tally: Tally,
     /// Traced frames in a row whose reflections were not cleaned with their own distances.
     failing: u32,
     /// Traced frames in a row that Ray Reconstruction did not clean at all.
@@ -976,7 +1036,7 @@ pub(crate) enum BootNote {
 impl Beer {
     const fn new() -> Self {
         Self {
-            failing: 0, uncleaned: 0, cleaned: false, judged_to: 0, generation: 1, next_id: 0,
+            tally: Tally::new(), failing: 0, uncleaned: 0, cleaned: false, judged_to: 0, generation: 1, next_id: 0,
             frames: std::collections::VecDeque::new(), reports: std::collections::VecDeque::new(),
             early: std::collections::VecDeque::new(),
         }
@@ -1070,9 +1130,10 @@ impl Beer {
         }
         while self.judged_to < newest {
             let sequence = self.judged_to + 1;
-            let judged = self.frames.iter()
-                .find(|work| work.frame.generation == self.generation && work.frame.sequence == sequence)
-                .map_or(Judged::Gap, |work| work.judged(sequence + REPORTS_LATE <= presented));
+            let work = self.frames.iter()
+                .find(|work| work.frame.generation == self.generation && work.frame.sequence == sequence);
+            let judged = work.map_or(Judged::Gap, |work| work.judged(sequence + REPORTS_LATE <= presented));
+            self.tally.count(judged, work);
             (self.failing, self.uncleaned) = match judged {
                 Judged::Later => return None,
                 Judged::Gap | Judged::Unready | Judged::Clean => (0, 0),
@@ -1275,9 +1336,24 @@ pub(crate) fn boot_shown(list: &crate::host::HostList, size: [u32; 2], outcome: 
 pub(super) fn judge() {
     if phase() == Phase::Raw {
         let why = beer().judge(crate::queue::presented());
+        tell(std::time::Instant::now());
         if let Some(why) = why {
             stand_down(why);
         }
+    }
+}
+
+/// One line every [`TOLD_EVERY`].
+fn tell(now: std::time::Instant) {
+    static SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let mut since = SINCE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if now.duration_since(*since.get_or_insert(now)) < TOLD_EVERY {
+        return;
+    }
+    *since = Some(now);
+    let tally = std::mem::take(&mut beer().tally);
+    if let Some(line) = tally.line() {
+        tracing::info!("LARP_RR_RAW_SUMMARY {line}");
     }
 }
 
@@ -3362,6 +3438,17 @@ pub(crate) mod tests {
             assert!(!beer.cleaned, "{what}");
         }
         assert_eq!(judged(&WHOLE[1..], &served), Judged::Gap, "nothing traced");
+        // Without words of its own a frame has its energy by those before, which is not called whole.
+        let mut beer = Beer::new();
+        sent_with(&mut beer, 1, &WHOLE, &served);
+        sent_with(&mut beer, 2, &[ran, material, energy], &served);
+        sent_with(&mut beer, 3, &[ran, BootNote::Refused("no copy"), material, energy], &served);
+        sent_with(&mut beer, 4, &[ran, rays, material], &served);
+        sent_with(&mut beer, 5, &WHOLE[1..], &served);
+        assert_eq!(beer.judge(5 + REPORTED_BACK), None);
+        assert_eq!(beer.tally.line().unwrap(), "raw=1 fallback=3 mended=2 untraced=1 \
+            why=\"the ray words are of an earlier frame: 1; no copy: 1; no energy pass: 1\"");
+        assert_eq!(Tally { untraced: 9, ..Tally::new() }.line(), None);
         assert_eq!(judged(&WHOLE, &[(SIZE, Outcome::Flawed)]), Judged::Flawed);
     }
 

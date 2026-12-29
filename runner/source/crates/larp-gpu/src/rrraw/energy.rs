@@ -2009,6 +2009,29 @@ pub(super) mod tests {
         assert!((mean(&mixed) - mean(&single)).abs() < 0.05 * mean(&single));
     }
 
+    /// What a frame loses that goes by the ray words of the one before, where half of the rays are
+    /// culled and other ones in each frame.
+    #[test]
+    fn rrraw_the_words_of_another_frame_darken_the_picture() {
+        let mut f = Fixture::new();
+        let pass = f.pass(ROOT, PACKING, SOURCE);
+        const N: usize = 48 * 32;
+        let words = |frame: u32| -> Vec<u32> {
+            (0..N as u32).map(|i| if shuffle(i ^ (frame << 16)) >> 31 == 0 { 0 } else { 0x20000000 }).collect()
+        };
+        let [own, before] = [words(2), words(1)];
+        let colors: Vec<_> = own.iter().map(|&word| if word == 0 { r11g11b10_power(0) } else { 0 }).collect();
+        // (The list does not keep them.)
+        let surfaces = [&own, &before].map(|rays| EnergyTextures::grid(&mut f, [48, 32], &colors, rays, &[0.2; N]));
+        let [right, wrong] = surfaces.each_ref().map(|surface| {
+            surface.dispatch(&mut f, &pass, [1.0, 1.0, 8.0], 0.0);
+            surface.read(&f)
+        });
+        f.run();
+        let [right, wrong] = [right, wrong].map(|read| read[0].u32_words().into_iter().map(red).sum::<f32>());
+        assert!((0.3..0.7).contains(&(wrong / right)), "{wrong} of {right}");
+    }
+
     #[test]
     fn rrraw_rough_mean_excludes_other_materials_and_untraced_rays() {
         let mut f = Fixture::new();
