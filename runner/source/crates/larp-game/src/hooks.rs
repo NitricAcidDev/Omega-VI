@@ -1332,6 +1332,14 @@ pub struct Hooks {
     pub stream_band: Option<Function>,
     /// Motion limit for rising texture bands (wanted, current, optional object).
     pub stream_speed: Option<Function>,
+    /// `stream_projected_scale_q(field of view, width, height) -> f32`: the pixels a surface covers
+    /// for its solid angle, so it goes with the picture's area. Called for the main view once a
+    /// frame, after `MipCounts::view` has its width and aspect (0x1B2B380), for every view the
+    /// streaming scans (0x770B10), and once for 3840x2160 (0x5DC0F80). A scanned view keeps the
+    /// value, its part of the 3840x2160 one (+0xC2C: the distance at which detailed models and
+    /// people are asked for) and the value times s squared (+0xC30: the mip bands' distances). The
+    /// float comes in xmm0, the sizes in edx and r8d.
+    pub stream_scale: Option<Function>,
     pub settings: Option<SettingsManager>,
     pub copy_back: Option<CopyBack>,
     pub mip_counts: Option<MipCounts>,
@@ -1818,6 +1826,12 @@ const HOOKS: &[Hooks] = &[Hooks {
     // test r8d, r8d; jz short (compared only: the function is replaced, not
     // run).
     stream_band: Some(Function { rva: 0x4F5_0520, entry: &[0x45, 0x85, 0xC0, 0x74, 0x2C], rip_relative: &[] }),
+    // push rsi, rdi, rbx; sub rsp, 830h.
+    stream_scale: Some(Function {
+        rva: 0x77_0D80,
+        entry: &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x30, 0x08, 0x00, 0x00],
+        rip_relative: &[],
+    }),
     stream_speed: Some(Function {
         rva: 0x4FC_AB50,
         // Replace only: the short branch skips the early return.

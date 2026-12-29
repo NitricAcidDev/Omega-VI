@@ -721,6 +721,7 @@ struct Job {
     into: Option<Destination>,
     staging: u64,
     queued: Stamp,
+    submitted: Instant,
     boost: ReadBoost,
 }
 
@@ -1147,6 +1148,11 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
         }
         stats::started(job.queued);
         let read = score::begin(job.request.destination as usize);
+        let arrival = larp_gpu::arrival::began(
+            job.request.destination as usize,
+            matches!(job.into, Some(Destination::Buffer(_))),
+            job.submitted,
+        );
         let mut protection = shielded.then(|| {
             // A large-host primary may still be at +1 from its last job.
             // The guard owns restoration to the automatic base from here.
@@ -1154,7 +1160,8 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             shield::raise()
         });
         let result = execute(&job.request, job.into.as_ref());
-        let timing = read.map(|r| (r, Instant::now()));
+        let decoded = Instant::now();
+        let timing = read.map(|r| (r, decoded));
         // Larger hosts keep their existing boosts. On shared cores protect
         // only an actual promotion. Track failed OS changes for the retry
         // before sleeping above. Landing still precedes status publication:
@@ -1174,6 +1181,7 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             },
             |into| larp_gpu::mips::landed(into, result.is_ok()),
         );
+        larp_gpu::arrival::landed(arrival, decoded);
         // Capture completion before bookkeeping, file release and the lanes lock.
         let done_us = if timing.is_some() { poll_clock_us() } else { 0 };
         if let Some((read, decoded)) = timing {
@@ -1382,6 +1390,7 @@ impl Lanes {
             into,
             staging,
             queued: submitted.stamp,
+            submitted: submitted.at,
             boost: ReadBoost::for_read(burst, remaining + 1, class, age, stream_yield, guard),
         })
     }
@@ -2427,7 +2436,9 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     }
     // SAFETY: a file object we created; the title keeps it open.
     let entry = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
+    let started = Instant::now();
     let result = read_exact_at(entry.reader(), out, request.offset);
+    larp_gpu::arrival::read_took(started.elapsed());
     if score::enabled() {
         score::read(result.as_ref().map_or_else(|&(done, _)| done, |()| out.len()));
     }

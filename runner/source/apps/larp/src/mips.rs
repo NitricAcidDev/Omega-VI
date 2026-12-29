@@ -227,6 +227,7 @@ impl At {
         if wants {
             let destination = layer::read_into(handle, u64::from(offset), u64::from(size));
             larp_hle::modules::dstorage::score::buffer(texinfo, destination as usize, size);
+            larp_gpu::arrival::buffer(texinfo, destination as usize, size as usize);
             self.read(texinfo, entry, extra, destination, size);
         } else {
             layer::not_read(u64::from(size));
@@ -677,6 +678,7 @@ extern "system" fn residency_update(job: u64) -> u64 {
                     }
                 } else {
                     larp_hle::modules::dstorage::score::request(texinfo, w - cur);
+                    larp_gpu::arrival::asked(texinfo);
                     if cur == 0 {
                         let texture = if n >= w {
                             // 0x140123043: the first residency, whole.
@@ -1048,6 +1050,7 @@ extern "system" fn swap_in(texinfo: u64, entry: u64) -> u64 {
     let w = entry.wanted();
     swap_levels(at(), texinfo, entry);
     larp_hle::modules::dstorage::score::swapped(texinfo);
+    larp_gpu::arrival::taken(texinfo);
     #[cfg(feature = "diagnostics")]
     if texinfo != 0 {
         larp_hle::texevents::mips::swapped(texinfo, w as u8);
