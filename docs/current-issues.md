@@ -3,7 +3,7 @@
 ## Test build for 40 raw FPS and a console-level picture (29 December)
 
 On local branch `combined`. Its second version (V1291) was played for 90 minutes without a crash.
-What came after it has **not been seen in game**. Every part has a switch.
+What came after it has **not been seen in game**. Most parts have a switch.
 
 | Part | What it does | Known so far | Switch |
 | --- | --- | --- | --- |
