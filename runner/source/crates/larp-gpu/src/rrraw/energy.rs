@@ -937,6 +937,24 @@ impl Drop for PendingSubmission {
 }
 
 impl WordReadback {
+    /// Copies the first words of a buffer passes write to into `readback`, to be polled once `list`
+    /// was submitted.
+    pub(super) fn copy(list: &HostList, source: &ID3D12Resource, readback: &ID3D12Resource, words: u32) -> Self {
+        let (written, copied) = (D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        // SAFETY: an open list, and buffers of at least as many words, which it keeps.
+        unsafe {
+            list.list.ResourceBarrier(&[crate::host::transition(source, written, copied)]);
+            list.list.CopyBufferRegion(readback, 0, source, 0, u64::from(words) * 4);
+            list.list.ResourceBarrier(&[crate::host::transition(source, copied, written)]);
+        }
+        list.keep(source);
+        list.keep(readback);
+        let submission = Arc::new(Mutex::new(Submission::Pending));
+        let pending = PendingSubmission(submission.clone());
+        list.after_signal(move |fence| pending.submitted(fence));
+        Self { serial: 0, buffer: readback.clone(), groups: words, submission }
+    }
+
     /// Returns this token's exact counts after the submitting queue completes.
     pub(crate) fn poll(&self) -> Result<Option<WordCounts>, &'static str> {
         let submitted = self.submission.lock().unwrap_or_else(|e| e.into_inner());

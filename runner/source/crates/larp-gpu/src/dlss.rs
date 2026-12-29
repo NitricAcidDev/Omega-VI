@@ -3260,6 +3260,81 @@ pub(crate) fn signed_jitter(jitter: [f32; 2], negate: bool) -> [f32; 2] {
     if negate { [-jitter[0], -jitter[1]] } else { jitter }
 }
 
+/// Ray Reconstruction on made-up pictures, without the title.
+#[cfg(test)]
+pub(crate) mod offline {
+    use super::*;
+
+    pub(crate) struct Offline {
+        ctx: Context,
+        frames: u64,
+    }
+
+    /// What a frame is cleaned from, all readable, and the picture it is written to.
+    pub(crate) struct Frame<'a> {
+        pub color: &'a ID3D12Resource,
+        pub output: &'a ID3D12Resource,
+        pub depth: &'a ID3D12Resource,
+        pub vectors: &'a ID3D12Resource,
+        pub albedo: &'a ID3D12Resource,
+        pub specular: &'a ID3D12Resource,
+        pub normals: &'a ID3D12Resource,
+        pub hit: &'a ID3D12Resource,
+        pub camera: crate::rrraw::hit::Camera,
+    }
+
+    impl Offline {
+        /// Needs `LARP_DLSS_PATH`, and the host's device for all that is given to it.
+        pub(crate) fn new(render: [u32; 2], output: [u32; 2]) -> Self {
+            println!("{}", prepare().expect("NGX init"));
+            Self {
+                ctx: Context {
+                    flags: FFX_HDR | FFX_DEPTH_INVERTED,
+                    max_render: render,
+                    max_upscale: output,
+                    feature: Mutex::default(),
+                    rr_feature: Mutex::default(),
+                    dispatches: AtomicU64::new(0),
+                    output: Default::default(),
+                    fsr: None,
+                    xess: None,
+                },
+                frames: 0,
+            }
+        }
+
+        pub(crate) fn clean(&mut self, list: *mut c_void, frame: &Frame<'_>) {
+            let ngx = ngx().unwrap();
+            let (render, output) = (self.ctx.max_render, self.ctx.max_upscale);
+            let request = feature_request(Console::SeriesX, None, render, output, false).for_rr(true);
+            let (feature, _) = ensure_feature(ngx, &self.ctx, &self.ctx.rr_feature, list, request);
+            let feature = feature.expect("Ray Reconstruction");
+            let map = Map { params: feature.params as *mut Params, layout: ngx.layout };
+            let camera = frame.camera;
+            let mut to_view = camera.world_to_view;
+            for axis in 0..3 {
+                to_view[3][axis] = -(0..3).map(|j| camera.position[j] * camera.world_to_view[j][axis]).sum::<f32>();
+            }
+            let [to_view, to_clip] = forward_z([to_view, camera.projection]);
+            let _held = lock();
+            set_eval_common(
+                &map, frame.color.as_raw(), frame.output.as_raw(), frame.depth.as_raw(), frame.vectors.as_raw(), None,
+                camera.jitter_pixels(render), [1.0; 2], render, 1000.0 / 36.0, 1.0, self.frames == 0,
+            );
+            self.frames += 1;
+            map.set_resource(c"DLSS.Input.DiffuseAlbedo", frame.albedo.as_raw());
+            map.set_resource(c"DLSS.Input.SpecularAlbedo", frame.specular.as_raw());
+            map.set_resource(c"GBuffer.Normals", frame.normals.as_raw());
+            map.set_resource(c"DLSSD.SpecularHitDistance", frame.hit.as_raw());
+            map.set_pointer(c"WorldToViewMatrix", to_view.as_ptr().cast());
+            map.set_pointer(c"ViewToClipMatrix", to_clip.as_ptr().cast());
+            // SAFETY: an open list, a live feature, and textures that outlive the call and its list.
+            let result = unsafe { (ngx.evaluate)(list, feature.handle as *const _, map.params, std::ptr::null()) };
+            assert!(succeeded(result), "NGX evaluation {result:#x}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
