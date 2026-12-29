@@ -898,6 +898,18 @@ pub struct RenderPhases {
     pub names: &'static [(u32, &'static str)],
 }
 
+/// What the title keeps about its sun shadows, only read (`apps/larp`, `hooks::shadow_watch`).
+#[derive(Debug, Clone, Copy)]
+pub struct SunShadows {
+    /// The cascades' distances, five floats: where the first begins, then where each of the
+    /// four ends, in metres from the camera.
+    pub splits: usize,
+    /// A byte of flags; `cascades_on` is the bit that is clear while ray tracing alone
+    /// makes the sun's shadows.
+    pub flags: usize,
+    pub cascades_on: u8,
+}
+
 /// The title's statements that a range of its graphics heap (regions R2 to
 /// R4) is written, for the heap as a card buffer (`larp_gpu` `heapfeed`).
 /// Each function is reached only by direct
@@ -1247,6 +1259,7 @@ pub struct Hooks {
     pub streamed: Option<StreamedChunks>,
     pub stream_pager: Option<StreamPager>,
     pub render_phases: Option<RenderPhases>,
+    pub sun_shadows: Option<SunShadows>,
     /// `frame_render_phases_create()`: builds every render phase once, in
     /// the session start that follows the start press. Its constructors
     /// create the title's second batch of pipelines, and it ends by
@@ -1319,6 +1332,17 @@ pub struct Hooks {
     pub stream_band: Option<Function>,
     /// Motion limit for rising texture bands (wanted, current, optional object).
     pub stream_speed: Option<Function>,
+    /// `stream_projected_scale_q(field of view, width, height) -> f32`: the pixels a surface covers
+    /// for its solid angle, so it goes with the picture's area. Called for the main view once a
+    /// frame, after `MipCounts::view` has its width and aspect (0x1B2B380), for every view the
+    /// streaming scans (0x770B10), and once for 3840x2160 (0x5DC0F80). A scanned view keeps the
+    /// value, its part of the 3840x2160 one (+0xC2C: the distance at which detailed models and
+    /// people are asked for) and the value times s squared (+0xC30: the mip bands' distances). The
+    /// float comes in xmm0, the sizes in edx and r8d.
+    pub stream_scale: Option<Function>,
+    /// `stream_view_fill_q(view, source)` (0x770B10): fills a scanned view, with [`Self::stream_scale`]'s
+    /// value at +0xC28, +0xC2C and +0xC30.
+    pub stream_view: Option<Function>,
     pub settings: Option<SettingsManager>,
     pub copy_back: Option<CopyBack>,
     pub mip_counts: Option<MipCounts>,
@@ -1547,6 +1571,9 @@ const HOOKS: &[Hooks] = &[Hooks {
         entry: &[0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x05, 0x2D, 0x9E, 0x86, 0x04],
         rip_relative: &[7],
     }),
+    // The per-frame cascade update at 0x146_DA20 writes both; 0x97_DB60 multiplies the
+    // distances by 0.001 while the flag is clear.
+    sun_shadows: Some(SunShadows { splits: 0x84D_DB40, flags: 0x84D_DA00, cascades_on: 0x10 }),
     render_phases: Some(RenderPhases {
         // Two loads from the record (`mov edx, [rcx+18h]`, `mov rax,
         // [rcx+8]`); a third and a jump follow.
@@ -1802,6 +1829,18 @@ const HOOKS: &[Hooks] = &[Hooks {
     // test r8d, r8d; jz short (compared only: the function is replaced, not
     // run).
     stream_band: Some(Function { rva: 0x4F5_0520, entry: &[0x45, 0x85, 0xC0, 0x74, 0x2C], rip_relative: &[] }),
+    // push rsi, rdi, rbx; sub rsp, 830h.
+    stream_scale: Some(Function {
+        rva: 0x77_0D80,
+        entry: &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x30, 0x08, 0x00, 0x00],
+        rip_relative: &[],
+    }),
+    // Three pushes, the frame, vmovaps [rsp+60h], xmm7.
+    stream_view: Some(Function {
+        rva: 0x77_0B10,
+        entry: &[0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x70, 0xC5, 0xF8, 0x29, 0x7C, 0x24, 0x60],
+        rip_relative: &[],
+    }),
     stream_speed: Some(Function {
         rva: 0x4FC_AB50,
         // Replace only: the short branch skips the early return.

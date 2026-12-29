@@ -25,7 +25,13 @@ param(
     [string]$MakeLocalSource,
     # Do everything up to the compiler (source, generated files, Windows resource, build
     # environment), print the Cargo command and stop. Installs nothing.
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Compile one half (the runner, or the native keys DLL), leave it in <build folder>/prebuilt
+    # and stop. Installs nothing. GitHub compiles the halves on two machines at once.
+    [ValidateSet('Runner', 'NativeKeys')][string]$CompileOnly,
+    # Take a half from <build folder>/prebuilt when it was made from exactly this source;
+    # compile it otherwise.
+    [switch]$UsePrebuilt
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,7 +82,22 @@ function Assert-Idle {
 }
 
 Assert-Idle
-New-Item -ItemType Directory -Force -Path $build, $preview | Out-Null
+New-Item -ItemType Directory -Force -Path $build | Out-Null
+if (!$CompileOnly) { New-Item -ItemType Directory -Force -Path $preview | Out-Null }
+$prebuilt = Join-Path $build 'prebuilt'
+
+# Omega's own native keys (runner\native-input): its own workspace, loaded by the runner on request.
+function Build-NativeKeys {
+    $bindsTarget = Join-Path $build 'native-binds'
+    Push-Location -LiteralPath (Join-Path $project 'runner\native-input')
+    try {
+        Assert-Idle
+        Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'native-mod', '--target', $manifest.build.target, '--target-dir', $bindsTarget, '--jobs', "$Jobs") | Out-Host
+    } finally { Pop-Location }
+    return Join-Path $bindsTarget "$($manifest.build.target)\release\omega_input.dll"
+}
+function Get-NativeKeysId { return Get-RunnerTreeHash $project 'runner/native-input' ([pscustomobject]@{ generate = @() }) }
+
 $lease = [IO.File]::Open((Join-Path $build 'build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     $selection = Join-Path $preview 'current.txt'
@@ -89,7 +110,13 @@ try {
     $inputs += @(Get-ChildItem -LiteralPath (Join-Path $project 'runner\native-input') -File -Recurse |
         Where-Object { $_.FullName -notmatch '\\target\\' } | Sort-Object FullName | ForEach-Object FullName)
     $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '') + ':' + $releaseVersion
-    if ($IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
+    if ($CompileOnly -ceq 'NativeKeys') {
+        $id = Get-NativeKeysId
+        Save-RunnerPrebuilt $prebuilt (Build-NativeKeys) $id
+        Write-Host "Native keys compiled ($id)"
+        return
+    }
+    if (!$CompileOnly -and $IfChanged -and (Test-Path -LiteralPath $selection -PathType Leaf)) {
         $current = [IO.File]::ReadAllText($selection).Trim()
         if ((Test-RunnerSlotName $current) -and (Test-RunnerSlot (Join-Path $preview $current) $signature $manifest.package.requiredFiles)) {
             Write-Host "Runner NG already current ($hash)"
@@ -99,20 +126,24 @@ try {
     $source = Initialize-RunnerSource $plan $build $Upstream
     $tokens = @{ build = $build; source = $source; repo = $project; hash = $hash; localappdata = $env:LOCALAPPDATA }
 
-    foreach ($step in @($manifest.generate)) {
-        $arguments = @{}
-        foreach ($name in $step.arguments.PSObject.Properties.Name) {
-            $arguments[$name] = Expand-RunnerTokens $step.arguments.$name $tokens
-        }
-        & (Join-Path $project $step.script) @arguments
-    }
-
-    $icon = Join-Path $build 'branding'
-    & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $icon -ImagePath (Join-Path $project 'branding\omega.png')
+    $binary = $manifest.build.binary
     $identity = $manifest.build.identity
-    $commaVersion = ($releaseVersion + '.0').Replace('.', ',')
-    $resourceScript = Join-Path $icon 'omega.rc'
-    @"
+    $runnerId = "$hash $releaseVersion"
+    $exe = if ($UsePrebuilt) { Get-RunnerPrebuilt $prebuilt $binary $runnerId }
+    if (!$exe) {
+        foreach ($step in @($manifest.generate)) {
+            $arguments = @{}
+            foreach ($name in $step.arguments.PSObject.Properties.Name) {
+                $arguments[$name] = Expand-RunnerTokens $step.arguments.$name $tokens
+            }
+            & (Join-Path $project $step.script) @arguments
+        }
+
+        $icon = Join-Path $build 'branding'
+        & (Join-Path $PSScriptRoot 'New-OmegaIcon.ps1') -Folder $icon -ImagePath (Join-Path $project 'branding\omega.png')
+        $commaVersion = ($releaseVersion + '.0').Replace('.', ',')
+        $resourceScript = Join-Path $icon 'omega.rc'
+        @"
 1 ICON "omega.ico"
 1 VERSIONINFO
 FILEVERSION $commaVersion
@@ -138,54 +169,59 @@ BEGIN
     END
 END
 "@ | Set-Content -LiteralPath $resourceScript -Encoding ascii
-    $resource = Join-Path $icon 'omega.res'
-    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
-    $rc = Get-ChildItem -LiteralPath $kits -Directory |
-        Sort-Object Name -Descending |
-        ForEach-Object { Join-Path $_.FullName 'x64\rc.exe' } |
-        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
-        Select-Object -First 1
-    if (!$rc) { throw 'The Windows SDK resource compiler was not found.' }
-    Push-Location -LiteralPath $icon
-    try { Invoke-Checked $rc @('/nologo', '/fo', $resource, $resourceScript) }
-    finally { Pop-Location }
+        $resource = Join-Path $icon 'omega.res'
+        $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
+        $rc = Get-ChildItem -LiteralPath $kits -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\rc.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+        if (!$rc) { throw 'The Windows SDK resource compiler was not found.' }
+        Push-Location -LiteralPath $icon
+        try { Invoke-Checked $rc @('/nologo', '/fo', $resource, $resourceScript) }
+        finally { Pop-Location }
 
-    $tokens.resource = $resource
-    $cargoTarget = Join-Path $build 'cargo'
-    $variables = @{
-        CARGO_TARGET_DIR = $cargoTarget
-        CARGO_PROFILE_RELEASE_LTO = $manifest.build.cargoProfile.LTO
-        CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $manifest.build.cargoProfile.CODEGEN_UNITS
-        RUSTFLAGS = $manifest.build.rustflags
-    }
-    foreach ($name in $manifest.build.environment.PSObject.Properties.Name) {
-        $variables[$name] = Expand-RunnerTokens $manifest.build.environment.$name $tokens
-    }
-    if ($DryRun) {
-        foreach ($name in ($variables.Keys | Sort-Object)) { Write-Host "  $name=$($variables[$name])" }
-        Write-Host "  cd $source"
-        Write-Host "  cargo build --release --locked -p $($manifest.build.package) --target $($manifest.build.target) --jobs $Jobs"
-        return
-    }
-    $previous = @{}
-    foreach ($name in $variables.Keys) {
-        $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-        [Environment]::SetEnvironmentVariable($name, $variables[$name], 'Process')
-    }
-    Push-Location -LiteralPath $source
-    try {
-        Assert-Idle
-        Invoke-Checked cargo @('build', '--release', '--locked', '-p', $manifest.build.package, '--target', $manifest.build.target, '--jobs', "$Jobs")
-    } finally {
-        Pop-Location
-        foreach ($name in $previous.Keys) {
-            [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+        $tokens.resource = $resource
+        $cargoTarget = Join-Path $build 'cargo'
+        $variables = @{
+            CARGO_TARGET_DIR = $cargoTarget
+            CARGO_PROFILE_RELEASE_LTO = $manifest.build.cargoProfile.LTO
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $manifest.build.cargoProfile.CODEGEN_UNITS
+            RUSTFLAGS = $manifest.build.rustflags
         }
+        foreach ($name in $manifest.build.environment.PSObject.Properties.Name) {
+            $variables[$name] = Expand-RunnerTokens $manifest.build.environment.$name $tokens
+        }
+        if ($DryRun) {
+            foreach ($name in ($variables.Keys | Sort-Object)) { Write-Host "  $name=$($variables[$name])" }
+            Write-Host "  cd $source"
+            Write-Host "  cargo build --release --locked -p $($manifest.build.package) --target $($manifest.build.target) --jobs $Jobs"
+            return
+        }
+        $previous = @{}
+        foreach ($name in $variables.Keys) {
+            $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, $variables[$name], 'Process')
+        }
+        Push-Location -LiteralPath $source
+        try {
+            Assert-Idle
+            Invoke-Checked cargo @('build', '--release', '--locked', '-p', $manifest.build.package, '--target', $manifest.build.target, '--jobs', "$Jobs")
+        } finally {
+            Pop-Location
+            foreach ($name in $previous.Keys) {
+                [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+            }
+        }
+        $exe = Join-Path $cargoTarget "$($manifest.build.target)\release\$binary"
+    }
+    if ($CompileOnly) {
+        Save-RunnerPrebuilt $prebuilt $exe $runnerId
+        Write-Host "Runner NG compiled ($runnerId)"
+        return
     }
 
     Assert-Idle
-    $binary = $manifest.build.binary
-    $exe = Join-Path $cargoTarget "$($manifest.build.target)\release\$binary"
     $commit = Get-RunnerCommit $project $hash
     $version = New-RunnerSlotName $preview $commit.Number $commit.Commit
     $slot = Join-Path $preview $version
@@ -197,15 +233,10 @@ END
         throw 'The built runner does not have the Omega Windows file identity.'
     }
     Copy-Item -LiteralPath $exe -Destination $slot
-    # Omega's own native keys (runner\native-input): its own workspace, loaded by the runner on request.
-    $bindsTarget = Join-Path $build 'native-binds'
-    Push-Location -LiteralPath (Join-Path $project 'runner\native-input')
-    try {
-        Assert-Idle
-        Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'native-mod', '--target', $manifest.build.target, '--target-dir', $bindsTarget, '--jobs', "$Jobs")
-    } finally { Pop-Location }
+    $nativeKeys = if ($UsePrebuilt) { Get-RunnerPrebuilt $prebuilt 'omega_input.dll' (Get-NativeKeysId) }
+    if (!$nativeKeys) { $nativeKeys = Build-NativeKeys }
     $null = New-Item -ItemType Directory -Path (Join-Path $slot 'native-binds')
-    Copy-Item -LiteralPath (Join-Path $bindsTarget "$($manifest.build.target)\release\omega_input.dll") -Destination (Join-Path $slot 'native-binds')
+    Copy-Item -LiteralPath $nativeKeys -Destination (Join-Path $slot 'native-binds')
     Copy-Item -LiteralPath (Join-Path $project 'runner\native-input\LICENSE') -Destination (Join-Path $slot 'native-binds')
     $catalog = @(Invoke-Checked (Join-Path $slot $binary) @('graphics-catalog'))
     if ($catalog.Count -lt $manifest.build.minimumGraphicsRows -or

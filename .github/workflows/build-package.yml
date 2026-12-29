@@ -1,0 +1,192 @@
+name: Build package
+
+# Compiles a commit and packages it for a release (artifact omega-package-<commit>). The runner and
+# the native keys compile at the same time on two machines, and each is reused while its own source
+# is unchanged. The runner is compiled from runner/source; nothing comes from its upstream.
+on:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
+      bundle:
+        description: Also hand over Launcher+Runner.zip.
+        type: boolean
+        default: false
+    outputs:
+      number:
+        description: The commit count the launcher and runner call this build.
+        value: ${{ jobs.package.outputs.number }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  runner:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.done.outputs.cache-primary-key }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Look for this runner, already compiled
+        id: done
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/omega-runner/prebuilt
+            runner/source/target/shader-replace
+          key: omega-exe-v1-${{ hashFiles('runner/source/**', 'runner/manifest.json', 'tools/omega-launcher/OmegaLauncher.csproj', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1', 'scripts/New-OmegaMousePromptArt.ps1', 'scripts/New-OmegaIcon.ps1', 'branding/omega.png') }}
+          lookup-only: true
+      - name: Install the Rust toolchain
+        if: steps.done.outputs.cache-hit != 'true'
+        working-directory: runner/source
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: steps.done.outputs.cache-hit != 'true'
+        with:
+          workspaces: runner/source -> ../../target/omega-runner/cargo
+      - uses: ./.github/actions/replacement-shaders
+        if: steps.done.outputs.cache-hit != 'true'
+      # Reuses the compiled form of each crate whose source, flags and dependencies are the same.
+      # Not for the native keys: their menu text is read by a macro that sccache cannot see.
+      - uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+        if: steps.done.outputs.cache-hit != 'true'
+      - name: Compile the runner
+        if: steps.done.outputs.cache-hit != 'true'
+        shell: powershell
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: 'true'
+          # A cache fault must not fail the build: compile normally instead.
+          SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
+        run: ./scripts/Build-OmegaRunnerNG.ps1 -CompileOnly Runner -Jobs 4
+      - name: Crates reused
+        if: steps.done.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $stats = (sccache --show-stats --stats-format json | ConvertFrom-Json).stats
+          "::notice title=Runner crates::reused $($stats.cache_hits.counts.Rust), compiled $($stats.cache_misses.counts.Rust), cache errors $($stats.cache_errors.counts.Rust), write errors $($stats.cache_write_errors)"
+      - uses: actions/cache/save@v4
+        if: steps.done.outputs.cache-hit != 'true'
+        with:
+          path: |
+            target/omega-runner/prebuilt
+            runner/source/target/shader-replace
+          key: ${{ steps.done.outputs.cache-primary-key }}
+
+  native-keys:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.done.outputs.cache-primary-key }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Look for these native keys, already compiled
+        id: done
+        uses: actions/cache/restore@v4
+        with:
+          path: target/omega-runner/prebuilt
+          key: omega-native-keys-v1-${{ hashFiles('runner/native-input/**', 'runner/manifest.json', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1') }}
+          lookup-only: true
+      - name: Install the Rust toolchain
+        if: steps.done.outputs.cache-hit != 'true'
+        working-directory: runner/native-input
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        if: steps.done.outputs.cache-hit != 'true'
+        with:
+          workspaces: runner/native-input -> ../../target/omega-runner/native-binds
+      - name: Compile the native keys
+        if: steps.done.outputs.cache-hit != 'true'
+        shell: powershell
+        run: ./scripts/Build-OmegaRunnerNG.ps1 -CompileOnly NativeKeys -Jobs 4
+      - uses: actions/cache/save@v4
+        if: steps.done.outputs.cache-hit != 'true'
+        with:
+          path: target/omega-runner/prebuilt
+          key: ${{ steps.done.outputs.cache-primary-key }}
+
+  package:
+    needs: [runner, native-keys]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      number: ${{ steps.number.outputs.number }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: number
+        shell: bash
+        run: echo "number=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # If either is missing after all, the build script compiles that half here.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/omega-runner/prebuilt
+            runner/source/target/shader-replace
+          key: ${{ needs.runner.outputs.key }}
+      - uses: actions/cache/restore@v4
+        with:
+          path: target/omega-runner/prebuilt
+          key: ${{ needs.native-keys.outputs.key }}
+      # The publishers' runtime files. The build script checks each one's hash.
+      - name: Restore the runtimes
+        id: runtimes
+        uses: actions/cache@v4
+        with:
+          path: target/omega-runner/runtimes
+          key: omega-runtimes-v1-${{ hashFiles('runner/manifest.json', 'runner/source/scripts/get-runtimes.ps1') }}
+      - name: Assemble the runner and package the launcher
+        shell: powershell
+        run: |
+          $runtimes = Join-Path $PWD 'target\omega-runner\runtimes'
+          $reuse = @{}
+          if ('${{ steps.runtimes.outputs.cache-hit }}' -eq 'true') { $reuse.RuntimeDirectory = $runtimes }
+          ./scripts/Build-OmegaRunnerNG.ps1 -UsePrebuilt @reuse
+          if (!$reuse.Count) {
+            $install = Join-Path $env:LOCALAPPDATA 'Omega\Omega-RunnerNG'
+            $slot = Join-Path $install ([IO.File]::ReadAllText((Join-Path $install 'current.txt')).Trim())
+            $null = New-Item -ItemType Directory -Force -Path $runtimes
+            foreach ($name in (Get-Content runner/manifest.json -Raw | ConvertFrom-Json).package.runtimes.reuse) {
+              if (Test-Path (Join-Path $slot $name)) { Copy-Item (Join-Path $slot $name) $runtimes -Recurse }
+            }
+          }
+          ./scripts/Pack-OmegaRelease.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'omega-package')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: omega-package-${{ inputs.commit }}
+          path: |
+            ${{ runner.temp }}/omega-package/Omega.Launcher.exe
+            ${{ runner.temp }}/omega-package/Omega-Runner-NG.zip
+            ${{ runner.temp }}/omega-package/Omega-VI-Source.zip
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: inputs.bundle
+        with:
+          name: omega-bundle-${{ inputs.commit }}
+          path: ${{ runner.temp }}/omega-package/Launcher+Runner.zip
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0

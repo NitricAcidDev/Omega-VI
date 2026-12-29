@@ -119,7 +119,13 @@ fn word(value: &str) -> Option<bool> {
 /// What `OMEGA_PLAY_TEST` asks for: nothing, all (an empty list), or the names.
 fn asked() -> Option<&'static [String]> {
     static ASKED: OnceLock<Option<Vec<String>>> = OnceLock::new();
-    ASKED.get_or_init(|| names_of(&std::env::var("OMEGA_PLAY_TEST").unwrap_or_default())).as_deref()
+    ASKED
+        .get_or_init(|| {
+            // A build for the owner's own tests measures by itself, whichever launcher starts it.
+            let asked = std::env::var("OMEGA_PLAY_TEST").ok();
+            names_of(asked.as_deref().or(option_env!("OMEGA_PLAY_TEST_DEFAULT")).unwrap_or_default())
+        })
+        .as_deref()
 }
 
 fn names_of(value: &str) -> Option<Vec<String>> {

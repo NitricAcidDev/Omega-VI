@@ -376,6 +376,18 @@ new file mode 100644
         [IO.File]::WriteAllText((Join-Path $slot 'SDL3.dll'), 'changed')
         Assert-True (-not (Test-RunnerSlot $slot 'sig' $required)) 'a changed file was accepted'
     }
+    Test-Case 'a file compiled earlier is used only when it is whole and made from the same source' {
+        $folder = Join-Path $work 'prebuilt'
+        $built = Join-Path $work 'half.dll'
+        [IO.File]::WriteAllText($built, 'compiled')
+        Assert-True ($null -eq (Get-RunnerPrebuilt $folder 'half.dll' 'a')) 'a missing file was used'
+        Save-RunnerPrebuilt $folder $built 'a'
+        $kept = Join-Path $folder 'half.dll'
+        Assert-Equal (Get-RunnerPrebuilt $folder 'half.dll' 'a') $kept
+        Assert-True ($null -eq (Get-RunnerPrebuilt $folder 'half.dll' 'b' 3>$null)) 'a file from other source was used'
+        [IO.File]::WriteAllText($kept, 'damaged')
+        Assert-True ($null -eq (Get-RunnerPrebuilt $folder 'half.dll' 'a' 3>$null)) 'a damaged file was used'
+    }
     Test-Case 'a build is named after its commit, with a number when the name is taken' {
         $root = Join-Path $work 'slot-names'
         New-Item -ItemType Directory -Path $root | Out-Null

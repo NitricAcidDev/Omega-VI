@@ -946,6 +946,46 @@ fn bcpack_throughput_compare() {
     }
 }
 
+/// Reading and decoding speed on requests a game really made. The list is a
+/// local file named by `OMEGA_BENCH_REQUESTS`: a line each of path, offset,
+/// packed bytes, unpacked bytes, BC format, separated by tabs.
+#[test]
+#[ignore = "benchmark: needs a local list of requests"]
+fn listed_requests_throughput() {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(list) = std::env::var("OMEGA_BENCH_REQUESTS") else { return };
+    let t = Tables::builtin().unwrap();
+    let mut files = std::collections::HashMap::new();
+    let mut by_format: std::collections::BTreeMap<(u8, usize), (Vec<f64>, usize, f64, f64)> = Default::default();
+    for line in std::fs::read_to_string(list).unwrap().lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        let (offset, packed, size, bc) =
+            (f[1].parse().unwrap(), f[2].parse::<usize>().unwrap(), f[3].parse::<usize>().unwrap(), f[4].parse().unwrap());
+        let file = files.entry(f[0].to_owned()).or_insert_with(|| std::fs::File::open(f[0]).unwrap());
+        let (mut src, mut dst) = (vec![0; packed], vec![0; size]);
+        let started = std::time::Instant::now();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.read_exact(&mut src).unwrap();
+        let read = started.elapsed().as_secs_f64();
+        let started = std::time::Instant::now();
+        decode(bc, &src, &mut dst, &t).unwrap();
+        let unpack = started.elapsed().as_secs_f64();
+        let row = by_format.entry((bc, size.next_power_of_two())).or_default();
+        row.0.push(unpack);
+        row.1 += size;
+        row.2 += unpack;
+        row.3 += read;
+    }
+    for ((bc, class), (mut times, bytes, unpack, read)) in by_format {
+        times.sort_by(f64::total_cmp);
+        let at = |q: f64| times[((times.len() - 1) as f64 * q) as usize] * 1e3;
+        println!(
+            "BC{bc} up to {class:>8} B: {:>6} requests, unpack {:>7.1} MB/s, median {:.3} ms, p95 {:.3} ms, read {:.3} ms each",
+            times.len(), bytes as f64 / unpack / 1e6, at(0.5), at(0.95), read * 1e3 / times.len() as f64,
+        );
+    }
+}
+
 #[test]
 fn decode_refuses_bad_arguments() {
     let t = Tables::parse_with(BUILTIN, false).unwrap();

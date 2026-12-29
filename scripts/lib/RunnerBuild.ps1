@@ -465,6 +465,25 @@ function Expand-RunnerTokens([string]$Text, [hashtable]$Tokens) {
     return $Text
 }
 
+# One compiled file kept for a later packaging run, with the source it was made from beside it.
+function Save-RunnerPrebuilt([string]$Directory, [string]$File, [string]$Id) {
+    New-Item -ItemType Directory -Force -Path $Directory | Out-Null
+    $target = Join-Path $Directory (Split-Path -Leaf $File)
+    Copy-Item -LiteralPath $File -Destination $target
+    [IO.File]::WriteAllText("$target.id", "$Id $((Get-FileHash -LiteralPath $target).Hash)")
+}
+
+# That file, or $null when it is missing, damaged or made from other source.
+function Get-RunnerPrebuilt([string]$Directory, [string]$Name, [string]$Id) {
+    $target = Join-Path $Directory $Name
+    if (!(Test-Path -LiteralPath $target -PathType Leaf) -or !(Test-Path -LiteralPath "$target.id" -PathType Leaf)) { return $null }
+    if ([IO.File]::ReadAllText("$target.id") -cne "$Id $((Get-FileHash -LiteralPath $target).Hash)") {
+        Write-Warning "$Name was compiled from other source; compiling it here."
+        return $null
+    }
+    return $target
+}
+
 # Validate the installed slot before skipping a build. Include all shipped runtime files but
 # ignore caches and logs created later by the runner.
 function Test-RunnerSlot([string]$Path, [string]$Signature, [string[]]$RequiredFiles) {

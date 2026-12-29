@@ -19,6 +19,7 @@
     <Compile Include="../omega-launcher/Web/ReflectionTuning.cs" Link="ReflectionTuning.cs" />
     <Compile Include="../omega-launcher/Web/QualityRestore.cs" Link="QualityRestore.cs" />
     <Compile Include="../omega-launcher/Web/PresetFile.cs" Link="PresetFile.cs" />
+    <Compile Include="../omega-launcher/Web/ProPreset.cs" Link="ProPreset.cs" />
     <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/StandaloneRelease.cs" Link="StandaloneRelease.cs" />
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />

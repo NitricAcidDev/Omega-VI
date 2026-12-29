@@ -81,6 +81,26 @@ Players update in place. These keep working:
 | Installed folder `%LOCALAPPDATA%\Omega\Omega-RunnerNG`, saves, `OMEGA_*` environment names, `launcher.toml` | unchanged | Nothing was renamed. |
 | Release asset `Vodka-v0.6.3-Source.zip`, later `Runner-Upstream-Source.zip` | `upstream/` inside `Omega-VI-Source.zip` | Not read by the launcher. |
 
+## On GitHub
+
+`.github/workflows/build-package.yml` builds every Nightly and Stable package. The runner and the
+native keys compile at the same time on two machines (`-CompileOnly Runner`, `-CompileOnly
+NativeKeys`), and a third puts the slot together (`-UsePrebuilt`) and packages it. Release
+optimisation (one codegen unit, full link-time optimisation) is the same as on a PC.
+
+What is reused, and when:
+
+| Kept | Until |
+|---|---|
+| The compiled runner, the compiled native keys | Its own source or build settings change |
+| Each runner crate (sccache) | The crate, its flags or a dependency change |
+| Compiled replacement shaders | `runner/source/shaders` or the Windows SDK compiler changes |
+| Runtime files | Their list changes; each file's hash is still checked |
+
+A kept file records the source it was made from, and the builder compiles it again if that does not
+match. In `ci.yml`, a runner workspace that already passed with exactly the same files is not
+compiled again. To build everything afresh, delete the caches under **Actions → Caches**.
+
 ## Tests
 
 ```powershell

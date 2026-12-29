@@ -34,6 +34,7 @@ jobs:
 
   # Compile and link both workspaces on pull requests too. Each has its own
   # target directory because they contain different crates with the same names.
+  # A workspace that already passed with exactly these files is not compiled again.
   runner-workspaces:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -41,24 +42,48 @@ jobs:
       fail-fast: false
       matrix:
         tree: [source, native-input]
+    env:
+      # The test programs are linked, not debugged here: no debug information.
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
+      - name: Look for an earlier pass with these files
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: workspace-passed.txt
+          key: omega-workspace-passed-v1-${{ matrix.tree }}-${{ hashFiles(format('runner/{0}/**', matrix.tree), '.github/workflows/ci.yml') }}
+          lookup-only: true
       - run: rustup toolchain install
+        if: steps.passed.outputs.cache-hit != 'true'
         working-directory: runner/${{ matrix.tree }}
       - uses: Swatinem/rust-cache@v2
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           workspaces: runner/${{ matrix.tree }}
+      - uses: ./.github/actions/replacement-shaders
+        if: steps.passed.outputs.cache-hit != 'true' && matrix.tree == 'source'
       - name: Compile the workspace and its test binaries
+        if: steps.passed.outputs.cache-hit != 'true'
         working-directory: runner/${{ matrix.tree }}
         run: cargo test --locked --workspace --no-run
       # Exercise the repository guards without a GPU, title files or an install.
       - name: Reject outputs in the source checkout
+        if: steps.passed.outputs.cache-hit != 'true'
         working-directory: runner/${{ matrix.tree }}
         run: cargo test --locked -p larp-core --lib policy::tests
       - name: Refuse in-tree caches
+        if: steps.passed.outputs.cache-hit != 'true'
         working-directory: runner/${{ matrix.tree }}
         run: cargo test --locked -p larp-pipeline --lib cache::tests::a_cache_inside_the_source_tree_is_refused_and_not_created
+      - run: echo passed > workspace-passed.txt
+        if: steps.passed.outputs.cache-hit != 'true'
+      - uses: actions/cache/save@v4
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          path: workspace-passed.txt
+          key: ${{ steps.passed.outputs.cache-primary-key }}
 
   # Offline build and packaging tests, then the published runner check.
   runner-build:

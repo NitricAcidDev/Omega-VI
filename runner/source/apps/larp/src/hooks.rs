@@ -103,6 +103,8 @@ pub fn fence_wait(blake3_hex: &str, base: usize) {
 const WATCHDOG_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
 mod watchdog_table;
+mod shadow_watch;
+mod stream_size;
 mod stream_speed;
 
 /// #1889: the worker at +0x27efac enters the title's recursive lock. Its
@@ -1342,6 +1344,10 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     // SAFETY: the address the detour stored, of the function's moved start.
     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(PHASE_INVOKE.load(Ordering::Acquire)) };
     let record = || larp_hle::modules::placement::with_recording_priority(|| original(phase));
+    if shadow_watch::on() {
+        // SAFETY: as below, the title's record of the phase, which it is about to read.
+        shadow_watch::phase(unsafe { ((phase + PHASE_ID.load(Ordering::Relaxed)) as *const u32).read_unaligned() });
+    }
     if !larp_tracy::ON {
         return record();
     }
@@ -1355,17 +1361,19 @@ extern "system" fn phase_invoke(phase: usize) -> u64 {
     result
 }
 
-/// Install the phase hook for profiling or opt-in recording priority.
+/// Install the phase hook for the shadow summary, profiling or opt-in recording priority.
 /// Call before the title runs.
 pub fn render_phases(blake3_hex: &str, base: usize) {
     let priority = larp_hle::modules::placement::recording_priority_enabled();
-    if !larp_tracy::ON && !priority {
+    let watch = shadow_watch::arm(blake3_hex, base);
+    if !larp_tracy::ON && !priority && !watch {
         return;
     }
     let Some(phases) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.render_phases) else {
         tracing::warn!(priority, "hook: no render phase hook for this build");
         return;
     };
+    PHASE_ID.store(phases.id, Ordering::Relaxed);
     if larp_tracy::ON {
         name_phases(phases);
     }
@@ -1380,7 +1388,6 @@ pub fn render_phases(blake3_hex: &str, base: usize) {
 
 /// Group profiler zones by the title's render phase.
 fn name_phases(phases: larp_game::hooks::RenderPhases) {
-    PHASE_ID.store(phases.id, Ordering::Relaxed);
     let _ = PHASE_NAMES.set(
         (0..256u32)
             .map(|id| -> (&'static str, &'static str) {
@@ -2665,6 +2672,7 @@ extern "system" fn stream_band(d2: f32, thresholds: *const f32, n: u32, scale: f
 /// detail of the menu then takes effect. Call before the title runs.
 pub fn stream_band_choice(blake3_hex: &str, base: usize) {
     stream_speed::install(blake3_hex, base);
+    stream_size::install(blake3_hex, base);
     const WITHOUT: &str = "the texture detail option does nothing";
     let Some(f) = larp_game::hooks::hooks(blake3_hex).and_then(|h| h.stream_band) else {
         tracing::warn!("hook: none for this build (tex_stream_band_from_thresholds): {WITHOUT}");
