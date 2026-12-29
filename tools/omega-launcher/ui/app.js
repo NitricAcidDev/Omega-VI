@@ -810,7 +810,7 @@ function chooseConsole(choice) {
     if (state.proMode) return;
     const gb = state.videoMemoryGb;
     confirmBox({ title: "Use PS5 Pro settings?", yes: "Use PS5 Pro", cmd: "proMode", args: { on: true },
-      text: "Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
+      text: "Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. They are Omega's choice, not values read from a PS5 Pro. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
         + (gb > 0 && gb < 11.5 ? `\n\nThis graphics card has ${gb} GB, so it may stutter or crash.` : "")
         + "\n\nYour current settings are kept and come back when you choose Series X or Series S." });
   } else if (state.proMode) {
@@ -995,7 +995,7 @@ const SETTINGS_GROUPS = [
 function buildPreviewGraphics() {
   const panel = $("#previewGraphics");
   const quality = $("#previewQuality");
-  const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
+  const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra", max: "Max" };
   const choiceLabel = value => {
     const technical = { dlss: "DLSS", fsr: "FSR", xess: "XeSS", taa: "TAA", rcas: "RCAS", cas: "CAS", dlaa: "DLAA" };
     return technical[value] || qualityLabels[value] ||
