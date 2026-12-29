@@ -30,10 +30,43 @@ fn load_native_binds() {
         return;
     };
     match load_library(&dll) {
-        Ok(()) => tracing::info!("native binds: loaded"),
+        Ok(()) => {
+            tracing::info!("native binds: loaded");
+            hand_over_gyro();
+        }
         Err(error) => tracing::warn!(error, file = %dll.display(), "native binds: not loaded"),
     }
 }
+
+/// Gives the native keys' look hook the gyro's degrees to ask for. A DLL
+/// without the function is left as it is.
+#[cfg(windows)]
+fn hand_over_gyro() {
+    type Source = unsafe extern "C" fn(*mut [f32; 2]);
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void;
+        fn GetProcAddress(module: *mut std::ffi::c_void, name: *const u8) -> usize;
+    }
+    let name: Vec<u16> = "omega_input.dll\0".encode_utf16().collect();
+    // SAFETY: terminated names; the export, where there is one, has this signature.
+    unsafe {
+        let module = GetModuleHandleW(name.as_ptr());
+        if module.is_null() {
+            return;
+        }
+        let set = GetProcAddress(module, c"omega_input_set_gyro".as_ptr().cast());
+        if set == 0 {
+            tracing::info!("native binds: no gyro entry, gyro aiming goes to the right stick");
+            return;
+        };
+        let set = std::mem::transmute::<usize, unsafe extern "C" fn(Source)>(set);
+        set(larp_hle::mouselook::gyro_for_mod);
+    }
+}
+
+#[cfg(not(windows))]
+fn hand_over_gyro() {}
 
 /// What happened to one mod file in [`load_folders`].
 #[derive(Debug, PartialEq, Eq)]

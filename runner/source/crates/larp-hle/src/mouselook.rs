@@ -233,7 +233,11 @@ pub fn install_for(blake3_hex: &str, base: usize) {
         Some(aim) => unsafe { install(base, aim.sensitivity, aim.invert_y, aim.menus) },
     }
     // The gyro turns the view through the same look, with or without the mouse.
-    if blake3_hex == BUILD && crate::modules::gameinput::gyro::allowed() {
+    if crate::modules::gameinput::mod_input_loaded() {
+        // A controls mod hooks the look itself and asks for the gyro's degrees
+        // ([`gyro_for_mod`]): its code is not touched here.
+        tracing::info!("gyro aiming: left to the controls mod's look");
+    } else if blake3_hex == BUILD && crate::modules::gameinput::gyro::allowed() {
         if LOOK_BASE.load(Ordering::Acquire) == 0 {
             // SAFETY: as above.
             if let Err(e) = unsafe { hook_look(base) } {
@@ -414,6 +418,43 @@ unsafe extern "C" fn look_returned(_rax: u64, slot: *mut u64) {
     });
 }
 
+/// What a controls mod's look hook asks for, handed to it at its load
+/// (`apps/larp` `mods`): the view's degrees (left, up) since the last call,
+/// already gated and scaled by the choices. A null `out` says the mod's hook is
+/// in, so the pads' rotation goes to the look and not the right stick.
+///
+/// # Safety
+/// `out` is null or room for two `f32`.
+pub unsafe extern "C" fn gyro_for_mod(out: *mut [f32; 2]) {
+    if out.is_null() {
+        crate::modules::gameinput::gyro::set_direct(true);
+        tracing::info!("gyro aiming: through the controls mod's look");
+        return;
+    }
+    let degrees = std::panic::catch_unwind(|| gated(crate::modules::gameinput::gyro::take(), gyro_may_look)).unwrap_or_default();
+    // SAFETY: the caller's promise.
+    unsafe { out.write(degrees) };
+}
+
+/// The degrees, or nothing outside play; counted when given.
+fn gated(degrees: [f32; 2], may_look: impl FnOnce() -> bool) -> [f32; 2] {
+    if degrees == [0.0; 2] || !may_look() {
+        return [0.0; 2];
+    }
+    crate::modules::gameinput::gyro::given(degrees);
+    degrees
+}
+
+#[cfg(test)]
+mod gyro_mod_tests {
+    #[test]
+    fn a_mods_look_gets_nothing_outside_play() {
+        assert_eq!(super::gated([3.0, -1.0], || false), [0.0; 2]);
+        assert_eq!(super::gated([3.0, -1.0], || true), [3.0, -1.0]);
+        assert_eq!(super::gated([0.0; 2], || panic!("nothing to ask about")), [0.0; 2]);
+    }
+}
+
 /// Adds the gyro's degrees since the last look to `block`'s heading and pitch.
 ///
 /// # Safety
@@ -429,15 +470,7 @@ unsafe fn add_gyro(block: u64, engine_ms: u32) {
         let degrees = crate::modules::gameinput::gyro::take();
         // What piled up while no camera looked (a pause, a locked scene) is
         // not applied, nor anything outside play.
-        let degrees = if degrees == [0.0; 2]
-            || now.saturating_sub(last) >= MINIGAME_LOCK_US
-            || !gyro_may_look()
-        {
-            [0.0; 2]
-        } else {
-            crate::modules::gameinput::gyro::given(degrees);
-            degrees
-        };
+        let degrees = if now.saturating_sub(last) >= MINIGAME_LOCK_US { [0.0; 2] } else { gated(degrees, gyro_may_look) };
         *latch = (block as usize, now, engine_ms, degrees);
         degrees
     };

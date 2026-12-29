@@ -36,6 +36,18 @@ pub(crate) mod endpoint;
 mod engine_haptics;
 mod feedback;
 pub(crate) mod gyro;
+
+/// Whether a controls mod is in the process.
+pub(crate) fn mod_input_loaded() -> bool {
+    #[cfg(windows)]
+    {
+        crate::mod_input::loaded()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
 mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
