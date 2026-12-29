@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::gi_ultra::BUILD;
+use super::WATCHDOG_BUILD as BUILD;
 
 /// Where a trail is about a pixel wide in a picture of 720 lines.
 const METRES: f32 = 200.0;
