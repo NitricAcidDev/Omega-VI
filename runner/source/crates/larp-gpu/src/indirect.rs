@@ -645,6 +645,8 @@ pub(crate) struct PipelineFlags {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) hair_views: &'static [(usize, u64)],
     window_mask: bool,
+    /// Adds to what the dispatch right before it has cleared ([`EXPOSURE_SUMS`]).
+    exposure_sums: bool,
     pub(crate) writes_buffers: bool,
     pub(crate) rr_view: bool,
     pub(crate) rr_hit_distance: bool,
@@ -655,6 +657,16 @@ pub(crate) struct PipelineFlags {
     #[cfg(feature = "diagnostics")]
     pub(crate) check_tag: u32,
 }
+
+/// Adds up how much of the picture is how bright, for the exposure. The title clears the two buffers
+/// with one dispatch and adds to them with the next, and names no barrier between the two. The
+/// console runs them one behind the other all the same, which D3D12 promises on no card. Where the
+/// sums are cleared late, the exposure is measured from too little or from noughts, and the picture
+/// turns white or jumps, mostly after a cut of the camera. Which program and why: Mandy by OreoFR
+/// (commit 2a184c28), by way of Suspect Native 3.2.0 (GPL-3.0-or-later).
+const EXPOSURE_SUMS: &str = "214cae4f6e1ef745";
+static EXPOSURE_WAIT: crate::playtest::Trial =
+    crate::playtest::Trial::by_hand("exposure_wait", "OMEGA_EXPOSURE_WAIT", true);
 
 impl PipelineFlags {
     pub(crate) fn new(stages: &[crate::pipeline::host::Stage]) -> Self {
@@ -670,6 +682,7 @@ impl PipelineFlags {
             // PS_DistantWindowEmissivesDeferred reads arguments and instances
             // written by window culling (#3340, #4360 by @BUZZARDGTA and @Obuk0).
             window_mask: stages.iter().any(|s| s.shader.stage == "pixel" && s.shader.hash == "a09dcf112c9345a7"),
+            exposure_sums: hash == EXPOSURE_SUMS,
             writes_buffers: stages.iter().any(|s| {
                 let t = s.translated();
                 t.stores || t.replaced
@@ -692,6 +705,11 @@ impl PipelineFlags {
         } else {
             SPLIT
         }
+    }
+
+    #[inline]
+    pub(crate) fn needs_exposure_wait(&self) -> bool {
+        self.exposure_sums && EXPOSURE_WAIT.on()
     }
 
     pub(crate) fn needs_window_mask_wait(&self, enabled: impl FnOnce() -> bool) -> bool {

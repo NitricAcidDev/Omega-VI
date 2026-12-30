@@ -2675,7 +2675,13 @@ fn hand_out(
         shaders,
         bound: std::sync::atomic::AtomicBool::new(false),
     });
-    object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out)
+    let shaders = pipeline.shaders.clone();
+    let result = object::hand_out(PIPELINE, pipeline, iid, &PIPELINE_IIDS, out);
+    // SAFETY: `out` holds the object just handed out where that went well.
+    if result >= 0 && !out.is_null() && let this = unsafe { *out } && !this.is_null() {
+        sunrooms::made(this, &shaders);
+    }
+    result
 }
 
 /// Device method.
@@ -2836,6 +2842,7 @@ mod created;
 pub(crate) mod host;
 pub(crate) mod samplers;
 pub(crate) mod headroom;
+pub(crate) mod sunrooms;
 mod make;
 mod manifest;
 

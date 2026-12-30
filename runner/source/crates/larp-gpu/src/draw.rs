@@ -7768,7 +7768,7 @@ impl State {
     }
 
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
-        self.pipeline = pipeline as usize;
+        self.pipeline = crate::pipeline::sunrooms::bound(pipeline) as usize;
         // A pipeline set puts its own sample mask back on the four pixels of
         // the quad.
         #[cfg(feature = "diagnostics")]
@@ -10533,6 +10533,10 @@ impl State {
             list.bump_indirect_epoch();
         }
         crate::barriers::before_dispatch(list);
+        if p.indirect.needs_exposure_wait() {
+            list.flush_pending_barriers();
+            crate::barriers::sync_on(&list.list7);
+        }
         match p.group_base {
             Some((param, dword)) if x > crate::indirect::PART => {
                 // More than the host runs in one dimension: in parts.
