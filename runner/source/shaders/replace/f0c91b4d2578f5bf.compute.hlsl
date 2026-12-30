@@ -253,13 +253,17 @@ bool eval_planar_frustum(
     return true;
 }
 
+// Whether a point takes its mirrored light from the light probes: how likely that is stands against a pattern that moves with the frames.
+// The pattern goes by the whole number of the frame: by its lowest three bits, as the title has it, each place of the upscaler's jitter sees
+// the same one or two again and again, and the noise stands still on wet or worn ground. After Bionov (larp-more-better, pull request 552),
+// by way of Suspect Native 3.2.0, GPL-3.0-or-later.
 bool eval_rt_stochastic(
     uint frameIdx5504, float2 pCenter,
     bool gbufBit3, float3 V, float3 specN,
     float specRoughAdj, float roughCurve, float4 rtCurve)
 {
     float4 cb256 = asfloat(cb5504_d[16]);
-    float ign = eval_ign(pCenter, (float)((frameIdx5504 & 7u) + 4u));
+    float ign = eval_ign(pCenter, (float)((frameIdx5504 + 4u) & 255u));
     float ndv = dot(V, specN);
     float2 sc = gbufBit3 ? rtCurve.xy : rtCurve.zw;
     float2 c2 = gbufBit3 ? cb256.xy   : cb256.zw;
