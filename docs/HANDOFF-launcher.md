@@ -81,6 +81,11 @@ before moving the pin.
   a fixed folder, because the runner's pipeline list depends on the path.
 - The run has its own data folder, emptied each time, with a copy of the game's
   own settings, and its own copy of `settings.ini`. The player's files are only read.
+- **Settings** is **Current settings** (the player's own, copied) or **PortWatch**: PortWatch
+  Lab's rule (Series X, 1440p upscaled to 4K on Quality, ray tracing on), with the title's
+  quality settings at their defaults, the game starting without the player's `settings.xml`,
+  and on NVIDIA DLSS with Ray Reconstruction and raw reflections. The pins are in
+  `VirageRun.PortWatchChanges`; check the rule again before changing them.
 - Frame generation is always off. **Remove frame limits** also turns VSync, frame
   pacing and the frame-rate cap off.
 - VIrage closes the game. Only a result its verifier accepts, from the chosen

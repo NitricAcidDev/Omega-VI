@@ -657,6 +657,20 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
     Check(VirageRun.GraphicsChanges(false).SequenceEqual([("frame_generation", "off")]) &&
         VirageRun.GraphicsChanges(true).Contains(("frame_rate", "uncapped")), "generated frames are never measured");
 
+    var pins = VirageRun.PortWatchChanges(true, "fsr", ["shadow_quality"]).ToDictionary(p => p.Key, p => p.Value);
+    Check(pins["upscaler"] == "dlss" && pins["upscaler_mode"] == "quality" && pins["ray_reconstruction"] == "on" &&
+        pins["raw_reflections"] == "on" && pins["shadow_quality"] == "" && pins["texture_detail"] == "",
+        "PortWatch on NVIDIA is DLSS Quality with raw reflections and the title's own quality");
+    var other = VirageRun.PortWatchChanges(false, "xess", []).ToDictionary(p => p.Key, p => p.Value);
+    Check(other["upscaler"] == "xess" && other["upscaler_mode"] == "ultra quality" && other["raw_reflections"] == "off",
+        "PortWatch on other cards keeps XeSS on Ultra Quality, without raw reflections");
+    bench.Environment["LARP_UPSCALER_SCALE"] = "0.5";
+    bench.Environment["LARP_DLSS_PRESET"] = "m";
+    VirageRun.ApplyPortWatch(bench);
+    Check(bench.Environment["LARP_RESOLUTION"] == "3840x2160" && bench.Environment["LARP_RT"] == "hardware" &&
+        !bench.Environment.ContainsKey("LARP_UPSCALER_SCALE") && bench.Environment["LARP_DLSS_PRESET"] == "k",
+        "PortWatch output, ray tracing and Quality win over launch variables");
+
     var pass = VirageRun.ReadPass("""{"route":{"name":"city_60s"},"runs_valid":3,"runs_planned":3,"metrics":{"avg_fps":{"mean":41.5},"low_1pct_avg_fps":{"mean":30.25},"p99_ms":{"mean":33.1}}}""");
     Check(pass == new VirageRun.Pass("city_60s", 41.5, 30.25, 33.1, 3, 3), "a VIrage summary is read");
     Check(VirageRun.ReadPass("{}") is null && VirageRun.ReadPass("[]") is null && VirageRun.ReadPass("x") is null &&

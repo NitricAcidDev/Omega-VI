@@ -1547,7 +1547,7 @@ function renderWarmup(w, sh) {
 }
 
 // ---- Benchmark (Web/Backend.Benchmark.cs) ----
-const BENCH_DEFAULTS = { route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const BENCH_DEFAULTS = { preset: "current", route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
 const benchRows = [];
 const benchValue = key => localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
 function buildBenchmark() {
@@ -1559,6 +1559,8 @@ function buildBenchmark() {
     return r;
   };
   $("#benchOptions").replaceChildren(
+    option("preset", "Settings", "choice", [["current", "Current settings"], ["portwatch", "PortWatch (Series X, 4K)"]],
+      "PortWatch: Series X, 1440p upscaled to 4K on Quality, ray tracing on, the game's default quality settings, and raw reflections on NVIDIA cards. Your own settings are not changed."),
     option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
       ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
       "The time is for one run, without loading. The full reference covers six places, day and night."),
@@ -1566,7 +1568,7 @@ function buildBenchmark() {
     option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
     option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
   $("#benchStart").onclick = () => run("benchmarkStart",
-    { route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+    { preset: benchValue("preset"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
   $("#benchRemove").onclick = () => run("virageRemove");
@@ -1598,7 +1600,7 @@ function renderBenchmark(b) {
   $("#benchRuns").replaceChildren(...runs.map(r => {
     const tr = el("tr");
     const measured = r.passes.length > 0;
-    const route = el("td", null, r.route);
+    const route = el("td", null, r.portWatch ? r.route + " · PortWatch" : r.route);
     route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
     const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
     if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");

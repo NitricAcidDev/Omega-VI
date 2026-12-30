@@ -24,7 +24,7 @@ internal static class VirageRun
 
     /// omega-run.json: everything the history shows, kept beside VIrage's own files.
     internal sealed record Result(string Route, DateTimeOffset Started, int Repeats, bool WarmUp, bool Uncapped,
-        string Console, string Runner, string Virage, string Status, string Message, Pass[] Passes)
+        string Console, string Runner, string Virage, string Status, string Message, Pass[] Passes, bool PortWatch = false)
     {
         internal double Mean(Func<Pass, double> value) => Passes.Length == 0 ? 0 : Passes.Average(value);
     }
@@ -78,6 +78,38 @@ internal static class VirageRun
         yield return ("vsync", "off");
         yield return ("frame_pacing", "off");
         yield return ("frame_rate", "uncapped");
+    }
+
+    /// PortWatch Lab's rule (portwatch-vi.xyz/lab, checked 30 December 2026): Series X, rendered at
+    /// 2560x1440 and upscaled to 3840x2160, ray tracing on, DLSS or FSR on Quality or XeSS on Ultra
+    /// Quality, no frame generation.
+    internal const string PortWatchOutput = "3840x2160";
+
+    /// The graphics choices the PortWatch preset pins; "" is the title's own default. On NVIDIA it
+    /// runs DLSS with Ray Reconstruction and raw reflections, which the rule allows and Omega is
+    /// tuned with. The title's quality settings go back to Series X's own.
+    internal static IEnumerable<(string Key, string Value)> PortWatchChanges(bool nvidia, string upscaler,
+        IEnumerable<string> titleKeys)
+    {
+        string family = nvidia ? "dlss" : upscaler is "fsr" or "xess" ? upscaler : "fsr";
+        yield return ("upscaler", family);
+        yield return ("upscaler_mode", family == "xess" ? "ultra quality" : "quality");
+        yield return ("ray_reconstruction", nvidia ? "on" : "off");
+        yield return ("raw_reflections", nvidia ? "on" : "off");
+        foreach (string key in new[] { "texture_detail", "full_reflections", "draw_scale", "crowd_density", "traffic_density" })
+            yield return (key, "");
+        foreach (string key in titleKeys) yield return (key, "");
+    }
+
+    /// Removes what would win over the PortWatch graphics file and sets what is not in it.
+    internal static void ApplyPortWatch(ProcessStartInfo start)
+    {
+        var env = start.Environment;
+        foreach (string name in new[] { "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_RR", "LARP_RR_RAW",
+            "LARP_TEXTURE_DETAIL", "LARP_FULL_REFLECTIONS" }) env.Remove(name);
+        env["LARP_RESOLUTION"] = PortWatchOutput;
+        env["LARP_RT"] = "hardware";
+        if (env.ContainsKey("LARP_DLSS_PRESET")) env["LARP_DLSS_PRESET"] = "k";
     }
 
     /// port.json: the runner build and the settings two runs must share to be compared.

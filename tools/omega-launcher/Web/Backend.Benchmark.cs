@@ -23,7 +23,7 @@ internal sealed partial class Backend
     private static bool VirageInstalled => File.Exists(VirageVersionFile) && File.Exists(VirageApp) &&
         File.Exists(Path.Combine(VirageMods, "VIrage.asi"));
 
-    private sealed record BenchmarkPlan(string RouteId, string Route, string RouteName, int Repeats, bool WarmUp, bool Uncapped);
+    private sealed record BenchmarkPlan(string RouteId, string Route, string RouteName, int Repeats, bool WarmUp, bool Uncapped, bool PortWatch);
 
     private bool viragePending;
     private string? benchmarkMessage;
@@ -78,6 +78,7 @@ internal sealed partial class Backend
             runner = run.Result.Runner,
             repeats = run.Result.Repeats,
             uncapped = run.Result.Uncapped,
+            portWatch = run.Result.PortWatch,
             fps = Math.Round(run.Result.Mean(pass => pass.Fps), 1),
             low = Math.Round(run.Result.Mean(pass => pass.Low1), 1),
             p99 = Math.Round(run.Result.Mean(pass => pass.P99Ms), 1),
@@ -139,7 +140,13 @@ internal sealed partial class Backend
         if (!File.Exists(Path.Combine(VirageMods, route.Route.Replace('/', Path.DirectorySeparatorChar))))
             return new { toast = "VIrage is incomplete: reinstall it." };
         return LaunchPreview(shadersOnly: false, benchmark:
-            new(route.Id, route.Route, route.Name, repeats, Bool(args, "warmUp"), Bool(args, "uncapped")));
+            new(route.Id, route.Route, route.Name, repeats, Bool(args, "warmUp"), Bool(args, "uncapped"),
+                Str(args, "preset") switch
+                {
+                    "current" => false,
+                    "portwatch" => true,
+                    _ => throw new ArgumentException("Unknown benchmark settings."),
+                }));
     }
 
     private object? StopBenchmark()
@@ -150,11 +157,20 @@ internal sealed partial class Backend
     }
 
     /// The run's own copy of the graphics settings. The player's file is only read.
-    private static Dictionary<string, string> WriteBenchmarkGraphics(string target, PreviewSetting[] catalog, bool uncapped)
+    private static Dictionary<string, string> WriteBenchmarkGraphics(string target, PreviewSetting[] catalog, bool uncapped,
+        bool portWatch)
     {
         List<string> lines = File.Exists(PreviewGraphics) ? [.. File.ReadAllLines(PreviewGraphics)] : [];
-        foreach (var (key, value) in VirageRun.GraphicsChanges(uncapped))
-            if (catalog.SingleOrDefault(row => row.Key == key) is { } setting && setting.Choices.Contains(value))
+        var changes = VirageRun.GraphicsChanges(uncapped);
+        if (portWatch)
+        {
+            string upscaler = catalog.SingleOrDefault(row => row.Key == "upscaler")?.Value ?? "";
+            changes = changes.Concat(VirageRun.PortWatchChanges(VideoCard().Nvidia, upscaler,
+                catalog.Where(row => row.Page == "untested").Select(row => row.Key)));
+        }
+        foreach (var (key, value) in changes)
+            if (catalog.SingleOrDefault(row => row.Key == key) is { } setting &&
+                (value.Length == 0 || setting.Choices.Contains(value)))
                 EditPreviewEntry(lines, setting, value);
         WritePreviewFile(target, lines);
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -171,11 +187,12 @@ internal sealed partial class Backend
         benchmarkMessage = "Starting the benchmark. The game opens, flies the route and closes by itself. Leave the mouse and keyboard alone.";
         statusNote = "A benchmark is running.";
         PushState();
-        string console = settings.SeriesX ? "Series X" : "Series S";
+        bool seriesX = settings.SeriesX || plan.PortWatch;
+        string console = seriesX ? "Series X" : "Series S";
         string runnerName = (Path.GetFileName(Path.GetDirectoryName(PreviewRunnerExe())) ?? "")
             .Replace("Omega-RunnerNG-", "", StringComparison.Ordinal);
         var result = new VirageRun.Result(plan.RouteName, DateTimeOffset.Now, plan.Repeats, plan.WarmUp, plan.Uncapped,
-            console, runnerName, ReadPinMarker(VirageVersionFile) ?? "", "failed", "", []);
+            console, runnerName, ReadPinMarker(VirageVersionFile) ?? "", "failed", "", [], plan.PortWatch);
         string run = Path.Combine(BenchmarksFolder,
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + plan.RouteId);
         try
@@ -186,12 +203,14 @@ internal sealed partial class Backend
             if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
             string gameSettings = Path.Combine(SaveTitleDirectory(game), "storage", "settings", "settings.xml");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(data, gameSettings))!);
-            if (File.Exists(Path.Combine(PlayerProfiles.Data, gameSettings)))
+            // PortWatch measures the console's own picture, so the game starts with its defaults there.
+            if (!plan.PortWatch && File.Exists(Path.Combine(PlayerProfiles.Data, gameSettings)))
                 File.Copy(Path.Combine(PlayerProfiles.Data, gameSettings), Path.Combine(data, gameSettings));
-            var chosen = WriteBenchmarkGraphics(graphics, catalog, plan.Uncapped);
-            chosen["console"] = settings.SeriesX ? "series-x" : "series-s";
+            var chosen = WriteBenchmarkGraphics(graphics, catalog, plan.Uncapped, plan.PortWatch);
+            if (plan.PortWatch) VirageRun.ApplyPortWatch(start);
+            chosen["console"] = seriesX ? "series-x" : "series-s";
             chosen["output"] = start.Environment.TryGetValue("LARP_RESOLUTION", out string? output) ? output ?? "" : "";
-            chosen["ray_tracing"] = PreviewRt;
+            chosen["ray_tracing"] = plan.PortWatch ? "hardware" : PreviewRt;
             File.WriteAllText(Path.Combine(run, "port.json"), VirageRun.Manifest(runnerName, chosen));
             VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
 
