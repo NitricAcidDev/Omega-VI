@@ -127,6 +127,39 @@ checked with a real game run.** To check:
 - **Sharing quality presets** (`Web/PresetFile.cs`): the file checks are tested. Not tried: the
   Export and Import dialogs, and that an imported preset is only added, not applied.
 
+## Fixes by way of Suspect Native 3.2.0 (30 December)
+
+On local branch `suspect-fixes`, over `live-switches`. **Not seen in game.** No shader of the title's is
+translated again; the replaced ones are made once at the next start.
+
+| Part | What it does | Switch |
+| --- | --- | --- |
+| Reflections on worn metal | Raw reflections had a hard bound between a ray and the light probes. It goes by roughness and view angle, so the edge slides as the camera moves. The title's own soft change stays now. Fits the torn edge on gold lift doors, not proven | live `soft_reflection_edge`, `OMEGA_SOFT_REFLECTION_EDGE=0` |
+| Leaves at night | Leaves lost their light history nearly every frame and flickered under a few lamps. They keep it for eight frames. Fits trees that pulse dark at night, not proven | none yet: the shader is replaced |
+| Wet or worn ground without raw reflections | A grain that stood still on the screen moves now, and evens out | none |
+| Lamp shadows | Three programs read what other lanes had not finished writing | none |
+| Decals | Two programs could read a neighbour's texture. The compiled code shows the lost mark before and not after | none |
+| Brightness jumps | The exposure's sums wait for the dispatch that clears them | live `exposure_wait`, `OMEGA_EXPOSURE_WAIT=0` |
+| Sun shadows in rooms | Every pixel in place of one in two. Off until compared | live `sun_rooms_whole`, `OMEGA_SUN_ROOMS=1` |
+
+Looked at and not taken:
+
+- **Reflections that break off along a line at 3840x2160**: a rounding fault above 5.6 million rendered
+  pixels, so only near native 4K. It needs a change in the shader translator (31 programs made again).
+- **Bright squares on rough ground, frayed power cables**: also in the translator, and the first is
+  in a filter that raw reflections skip. Worth taking together with the next change there.
+- **Lamp shadows read as the square root**: a spot that sees 5 % of a lamp is lit as at 22 %. Seven
+  replaced programs and two translated ones have to change together.
+- **Trees that vanish before their flat picture, light cache after an option changes**: small changes of the
+  title's data. The first is only for the two highest tree qualities.
+- **Leaf shapes in ray traced sun shadows**: 20 programs, used only above Low.
+- **Breaking glass on RTX 50**: Suspect leaves out pixel program `aad44729dfb5ab59` on two testers' word,
+  and windscreens can look odd. `LARP_SKIP_PIPELINES=aad44729dfb5ab59` does the same here if such a crash shows up.
+- **Texture cache in the PC's memory**: brings back what a full card dropped. On 16 GB the wait is for the disk
+  queue, not for room (see the streaming work).
+- **Seven shorter programs for costly passes**: these passes add up to about half a millisecond on an
+  RTX 5060 Ti, so the gain would be small. Unmeasured there too.
+
 ## Survey of other projects (27 December)
 
 Ported, built and tested offline (4,851 runner tests passed), **not seen in game**: the maintained fork 1.1.3's guards for the frame
