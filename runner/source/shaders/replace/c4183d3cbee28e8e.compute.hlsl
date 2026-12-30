@@ -457,13 +457,15 @@ void apply_decal(Bindings g, Pixel p, uint d, bool one_decal, inout Blend acc)
     bool atlas = (decals.Load(at(g.decals, dr + 0x94u + P)) & 1u) == 0u;   // s[0:1]
     uint n28 = m28 & 31u, mask28 = (1u << n28) - 1u;                       // v104, v105 (v_bfm_b32)
     float2 sc2 = float2(mul_legacy(K255, ubyte(m28, 2u)), mul_legacy(K255, ubyte(m28, 3u)));  // v102, v103
+    // The one that is always read stands before the two that are not. Behind the first `if (atlas)` dxc joins its view with that
+    // branch's, and the view it makes of the two loses its NonUniformResourceIndex. (The finding is the Coroq contributors'.)
+    uint b2_ = (w93 >> 16u) & 0xffu;
+    float t3 = decal_sample(m16, uv, float2(float(b2_ & mask28), float(b2_ >> n28)), sc2, one_decal, q).x;  // v108
     float ma = t1.w;   // v38
     if (atlas) {
         uint b = (w93 >> 8u) & 0xffu;
         ma = decal_sample(m16, uv, float2(float(b & mask28), float(b >> n28)), sc2, one_decal, q).x;
     }
-    uint b2_ = (w93 >> 16u) & 0xffu;
-    float t3 = decal_sample(m16, uv, float2(float(b2_ & mask28), float(b2_ >> n28)), sc2, one_decal, q).x;  // v108
     float h0 = f16lo(wb0.x), h1 = f16hi(wb0.x), h2 = f16lo(wb0.y);
     ma = saturate(mul_legacy((-1.0f + h0) + ma, 1.0f / h0));
     ma = saturate(mul_legacy(ma - h1, 1.0f / (h2 - h1)));

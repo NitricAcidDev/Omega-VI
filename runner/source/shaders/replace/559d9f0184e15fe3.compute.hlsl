@@ -5,12 +5,14 @@
 // bindings restored as the translation makes them (README "Bindings": heap views through
 // ResourceDescriptorHeap typed as the translation's handles, at the slots the translation reads
 // from the table lists, t252 space1; user data b0 space0 12 dwords, [WaveSize(32)]
-// [numthreads(32, 1, 1)]) and two changes, both marked where they are:
+// [numthreads(32, 1, 1)]) and three changes, all marked where they are:
 // - the walk of the console's ray-tracing structure (console 0x14A8-0x20B8) and the root load
 //   before it (header +48, 0x143C) are a host ray query of structure view 0, t248 space1
 //   (559d9f0184e15fe3.compute.views); the title memory by address (t254, u253) that only they
 //   read is not bound;
-// - group-shared bytes 2036-2051, which only the walk wrote, are set at the start.
+// - group-shared bytes 2036-2051, which only the walk wrote, are set at the start;
+// - the group waits for all its lanes twice before it reads what other lanes wrote to group memory
+//   (the first by ka1qux and OreoFR, the second by OreoFR, by way of Suspect Native 3.2.0, GPL-3.0-or-later).
 // The rest is the translation as it came: every name is a number of the decompile.
 
 static int _6435;
@@ -2093,6 +2095,8 @@ void comp_main()
             heap_rwtex2d(min(asuint(asfloat(_47.Load<uint>((min((((_96 + 384u) >> 5u) << 2u), 2147483584u) >> 2u) * 4 + 0))), 999999u))[uint2(_5364, _5365)] = asfloat(_5613).xxxx;
         }
     }
+    // Change: one lane wrote _67[0] in `if (_189)`, and each lane its own depth: all of it before any lane reads.
+    GroupMemoryBarrierWithGroupSync();
     uint _5692 = _67[0u];
     if (!(256u > _5692))
     {
@@ -2164,6 +2168,9 @@ void comp_main()
         InterlockedAnd(_67[_5846], ~(65535u << _5849), _5853);
         uint _5854;
         InterlockedOr(_67[_5846], 0u << _5849, _5854);
+        // Change: each lane cleared its partner pixel's depth, and the reads below take what the lanes of the rows beside it
+        // cleared. (_5692 is the same in every lane since the wait above, so all of the group comes here or none.)
+        GroupMemoryBarrierWithGroupSync();
         uint _5856 = _5841 + 2050u;
         uint _5867 = ((((7u < _5802) ? 7u : _5802) | _5820) << 1u) + 2052u;
         uint _5875 = _5841 + 2036u;
