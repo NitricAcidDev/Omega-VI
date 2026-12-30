@@ -74,6 +74,40 @@ fn medium_sun_shadows() -> bool {
     *ON.get_or_init(|| !std::env::var("OMEGA_SUN_SHADOWS").is_ok_and(|v| v.trim() == "0"))
 }
 
+/// Omega: PS5 Pro mode, like the console, writes `rt_directional_shadows = low`, and a file that
+/// names Low is not given [`medium_sun_shadows`]. At Low the sun's ray-traced shadows take fewer
+/// rays and leave out the leaf shapes, so their edges grain and flicker as the camera or the leaves
+/// move, and trees' shadows show gaps. This traces Low at Medium; F1 still shows the file's Low.
+/// Live switch `sun_shadows_medium` (F1 > Advanced), `OMEGA_SUN_LOW_UP=0` keeps Low.
+static SUN_LOW_UP: larp_gpu::playtest::Trial =
+    larp_gpu::playtest::Trial::by_hand("sun_shadows_medium", "OMEGA_SUN_LOW_UP", true);
+
+/// The ray-traced sun shadows' level this run gives the title for `value`.
+fn sun_low_up(key: &str, fixed: bool, value: f64) -> f64 {
+    if key == "rt_directional_shadows" && !fixed && value == 0.0 && SUN_LOW_UP.on() { 1.0 } else { value }
+}
+
+/// What [`SUN_LOW_UP`] was at the last look: 0 not looked at, 1 off, 2 on.
+static SUN_LOW_UP_SEEN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Queues the sun shadows again when [`SUN_LOW_UP`] was turned by hand, so the change shows at once.
+fn sun_low_up_turned() {
+    let now = if SUN_LOW_UP.on() { 2 } else { 1 };
+    let was = SUN_LOW_UP_SEEN.swap(now, Ordering::Relaxed);
+    if was == 0 || was == now {
+        return;
+    }
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return };
+    if let Some(o) = s.opts.iter_mut().find(|o| o.def.key == "rt_directional_shadows" && o.env.is_none()) {
+        if o.queued.is_none() {
+            o.queued = Some(o.running);
+        }
+        QUEUED.store(true, Ordering::Release);
+        tracing::info!(medium = now == 2, "settings: ray-traced sun shadows at Low traced at Medium, turned by hand");
+    }
+}
+
 /// Medium GI traces at half render resolution. `OMEGA_GI_MEDIUM=0` restores
 /// the previous Ultra/Medium selection.
 fn medium_gi_on() -> bool {
@@ -177,6 +211,7 @@ impl Opt {
             .map(|e| e.1)
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
             .or_else(|| omega_reflection_default(self.def.key))
+            .map(|v| sun_low_up(self.def.key, self.env.is_some(), v))
     }
 
     // A live block may already contain our zero from native TAAU. Use
@@ -1928,6 +1963,7 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
         // SAFETY: the caller's.
         unsafe { hdr_step(manager) };
     }
+    sun_low_up_turned();
     if !QUEUED.load(Ordering::Acquire) {
         return;
     }
@@ -2243,6 +2279,17 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sun_shadows_at_low_are_traced_at_medium_unless_a_variable_fixes_them() {
+        if std::env::var_os("OMEGA_SUN_LOW_UP").is_some() {
+            return;
+        }
+        assert_eq!(sun_low_up("rt_directional_shadows", false, 0.0), 1.0);
+        assert_eq!(sun_low_up("rt_directional_shadows", true, 0.0), 0.0);
+        assert_eq!(sun_low_up("rt_directional_shadows", false, 2.0), 2.0);
+        assert_eq!(sun_low_up("rt_local_shadows", false, 0.0), 0.0);
+    }
 
     #[test]
     fn the_launchers_settings_file_wins_over_the_titles_own() {

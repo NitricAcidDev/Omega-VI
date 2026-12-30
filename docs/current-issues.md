@@ -1,5 +1,16 @@
 # Omega VI current issues
 
+## Flickering sun shadows (30 December)
+
+Uncompiled, on local branch `sun-shadows`. PS5 Pro mode writes `rt_directional_shadows = low`, the
+console's level, and a file that names Low keeps it (Omega's Medium default is only for a file that
+leaves it out). At Low the sun's ray-traced shadows take fewer rays and no leaf shapes: grainy edges
+that flicker as the camera or leaves move. The runner now traces Low at Medium; F1 still shows Low.
+Live switch `sun_shadows_medium` (on), `OMEGA_SUN_LOW_UP=0`. Cost unmeasured, guessed 0.3-0.8 ms.
+Raw and Ray Reconstruction leave the shadow filters alone: only the reflections' filters and
+histories are patched (`larp-game/src/lib.rs`). Indoors, `sun_rooms_whole` (off) traces every pixel
+in place of a checkerboard.
+
 ## Menu sounds (30 December)
 
 The title plays them itself with its sound set script calls; Omega reads and ships no audio, only
