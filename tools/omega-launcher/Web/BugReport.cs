@@ -47,6 +47,7 @@ internal static class BugReport
     private static readonly string[] RunnerKeys =
     [
         "vsync", "frame_rate", "desired_fps", "upscaler_mode", "ray_reconstruction", "raw_reflections",
+        "auto_resolution", "auto_resolution_target", "auto_resolution_lowest",
         "neural_rendering", "frame_generation", "reflex", "texture_detail", "full_reflections", "draw_scale",
         "crowd_density", "traffic_density", "directional_shadow_quality", "global_illumination_quality",
         "lighting_quality", "local_shadow_quality", "mirror_quality", "particle_quality", "reflection_quality",

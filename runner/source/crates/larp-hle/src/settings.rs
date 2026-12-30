@@ -502,6 +502,9 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         // `perf_alerts` is settings.ini only, like `frame_warp`: no
         // launch variable, nothing in the shader cache's key.
         Target::FirstPersonFov
+        | Target::AutoResolution
+        | Target::AutoResolutionTarget
+        | Target::AutoResolutionLowest
         | Target::NeuralRendering
         | Target::NeuralRenderingScale
         | Target::NeuralRenderingPasses
@@ -594,6 +597,9 @@ fn ours(def: &Setting, value: Option<f64>) {
             let full = !std::env::var("OMEGA_FULL_RENDER_SCALE").is_ok_and(|v| v.trim() == "0");
             if larp_gpu::console::current() == larp_gpu::console::Console::SeriesS || full { 2.0 / 3.0 } else { 0.5 }
         }))),
+        Target::AutoResolution => larp_gpu::autores::ask(value.is_some_and(|v| v != 0.0)),
+        Target::AutoResolutionTarget => larp_gpu::autores::ask_target(value.unwrap_or(40.0) as u32),
+        Target::AutoResolutionLowest => larp_gpu::autores::ask_lowest(value.unwrap_or(0.5) as f32),
         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.4)),
         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
@@ -680,6 +686,9 @@ fn ours_status(def: &Setting) -> String {
         Target::FrameWarp | Target::FrameWarpReach => larp_gpu::framewarp::status(),
         Target::FrameGeneration => larp_gpu::dlssfg::status(),
         Target::Upscaler | Target::UpscalerScale => larp_gpu::dlss::status(),
+        Target::AutoResolution | Target::AutoResolutionTarget | Target::AutoResolutionLowest => {
+            larp_gpu::autores::status()
+        }
         Target::Sharpening | Target::Sharpener => larp_gpu::sharpen::status(),
         Target::RayReconstruction => larp_gpu::rr::status(),
         Target::RawReflections => larp_gpu::rrraw::status(),
@@ -1336,6 +1345,9 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
                 read(block, height_at, Kind::U32) as u32,
             )),
             Target::UpscalerScale
+            | Target::AutoResolution
+            | Target::AutoResolutionTarget
+            | Target::AutoResolutionLowest
             | Target::Reflex
             | Target::FrameWarp
             | Target::FrameWarpReach
@@ -1403,6 +1415,9 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
                 write(block, height_at, Kind::U32, f64::from(h));
             }
             Target::UpscalerScale
+            | Target::AutoResolution
+            | Target::AutoResolutionTarget
+            | Target::AutoResolutionLowest
             | Target::Reflex
             | Target::FrameWarp
             | Target::FrameWarpReach

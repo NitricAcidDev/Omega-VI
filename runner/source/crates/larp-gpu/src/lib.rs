@@ -111,6 +111,7 @@ mod outputrate;
 pub mod overlay;
 mod perf_flags;
 pub mod pipeline;
+pub mod autores;
 /// Switches measured while the game is played.
 pub mod playtest;
 mod presentqueue;
