@@ -1185,7 +1185,10 @@ fn work(scheduler: &'static Scheduler, role: Role, reader: usize, guard: bool) {
         let shielded = shield && shield::eligible(burst, reader, &job);
         // A deep helper stays below normal on every PC.
         let adaptive = role != Role::Deep && adaptive_priority(auto, burst, shielded, reader);
-        let priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
+        let mut priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
+        if auto && job.request.sound {
+            priority = sound::priority(priority);
+        }
         if !shielded && priority != current && set_worker_priority(priority, burst) {
             current = priority;
         }

@@ -14,11 +14,13 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
 
 use opus_pure::OpusDecoder;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent};
 
+use super::audio::health;
 use super::xasync::E_INVALIDARG;
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleModule, hle_export};
@@ -204,6 +206,9 @@ struct Shared {
     event: usize,
     options: u32,
     streams: Vec<Mutex<Option<Decoder>>>,
+    /// When each stream's last packet was asked for, while it plays. Taken inside its stream's
+    /// lock ([`health`]).
+    asked: Vec<Mutex<Option<Instant>>>,
     spare: Mutex<Vec<Decoder>>,
     /// Commands queued and not yet run: disconnecting waits for them.
     in_flight: AtomicU32,
@@ -252,6 +257,7 @@ struct Job {
     stream: usize,
     signal: bool,
     wake_owed: bool,
+    asked: Option<Instant>,
     command: Command,
     slot: Arc<Slot>,
 }
@@ -281,11 +287,11 @@ thread_local! {
 }
 
 fn run(job: Job) {
-    let Job { shared, stream, signal, wake_owed, command, slot } = job;
+    let Job { shared, stream, signal, wake_owed, asked, command, slot } = job;
     // SAFETY: this job owns the unpublished result (see Slot).
     let before = unsafe { slot.result.get().read() };
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        execute(&shared, stream, command, before)
+        execute(&shared, stream, asked, command, before)
     }));
     let result = ran.unwrap_or_else(|_| {
         tracing::error!(stream, "audio decoder: a command panicked; stream deactivated");
@@ -305,12 +311,22 @@ fn run(job: Job) {
     shared.in_flight.fetch_sub(1, Ordering::AcqRel);
 }
 
-fn execute(shared: &Shared, stream: usize, command: Command, before: ApuResult) -> ApuResult {
+fn execute(shared: &Shared, stream: usize, asked: Option<Instant>, command: Command, before: ApuResult) -> ApuResult {
     let mut result = before;
     let mut decoder = shared.streams[stream].lock().unwrap_or_else(|e| e.into_inner());
+    let process_asked = asked.filter(|_| matches!(command, Command::Process(_)));
+    let last_asked = asked.and_then(|_| {
+        let mut last = shared.asked[stream].lock().unwrap_or_else(|e| e.into_inner());
+        match command {
+            Command::Process(_) => last.replace(asked?),
+            Command::Notify => None,
+            _ => last.take(),
+        }
+    });
     match command {
         Command::Activate { channels } => {
             tracing::trace!(stream, channels, "Opus stream: activated");
+            health::opus_started();
             result.error = if decoder.is_some() {
                 ALREADY_ACTIVE
             } else {
@@ -359,6 +375,9 @@ fn execute(shared: &Shared, stream: usize, command: Command, before: ApuResult) 
                 }
             });
         }
+    }
+    if let Some(asked) = process_asked {
+        health::opus_packet(last_asked, asked, result.error == S_OK && result.frames != 0);
     }
     result
 }
@@ -425,6 +444,7 @@ pub extern "system" fn XApuConnect(
             event: event as usize,
             options: input.options,
             streams: (0..streams).map(|_| Mutex::new(None)).collect(),
+            asked: (0..streams).map(|_| Mutex::new(None)).collect(),
             spare: Mutex::new(Vec::with_capacity(streams * 2)),
             in_flight: AtomicU32::new(0),
             owed: AtomicU32::new(0),
@@ -535,6 +555,7 @@ fn enqueue(
     });
     let mut state = lock(connection);
     if state.queued[stream] >= connection.per_stream {
+        health::opus_refused();
         return QUEUE_FULL;
     }
     state.queued[stream] += 1;
@@ -546,6 +567,7 @@ fn enqueue(
         stream,
         signal,
         wake_owed: connection.asynchronous,
+        asked: health::on().then(Instant::now),
         command,
         slot,
     };
