@@ -5,11 +5,27 @@
 use std::sync::OnceLock;
 
 use windows::Win32::Graphics::Direct3D12::*;
+use windows::core::Interface;
 
 use super::host::Stage;
-use crate::rrraw::state::{Refusal, SiblingResult, Token};
+use crate::rrraw::state::{MATERIAL, Refusal, SiblingResult, Token};
 
 const KEEP_SLOTS: usize = 4;
+
+/// The material masks (`f0c91b4d2578f5bf`) choose for each pixel between a ray and the light
+/// probes. The title holds how rough the surface is, and how steeply it is seen, against a pattern
+/// that moves with the frames, so the one goes over into the other. The raw form has a hard bound
+/// in its place: on worn metal that is a torn edge, and as the view is in the term the edge slides
+/// when the camera moves. On, the title's own pattern stays under raw reflections.
+///
+/// That the hard bound breaks worn surfaces into flakes was found in Darner by TrustNo1 and its
+/// contributors, which Suspect Native 3.2.0 is made from (GPL-3.0-or-later); written anew here.
+static SOFT_EDGE: crate::playtest::Trial =
+    crate::playtest::Trial::by_hand("soft_reflection_edge", "OMEGA_SOFT_REFLECTION_EDGE", true);
+
+fn served(program: u64, pso: usize, raw: usize, title: usize) -> bool {
+    pso == raw || program == MATERIAL && pso == title
+}
 
 struct KeepSlot<T> {
     key: u16,
@@ -72,8 +88,20 @@ impl RawSibling {
     }
 
     #[inline]
-    pub(crate) fn bound(&self, token: Token) -> Option<&ID3D12PipelineState> {
+    fn raw(&self, token: Token) -> Option<&ID3D12PipelineState> {
         self.made.made(token.raw.then(|| raw_key(self.program, token.knobs.keep))?)
+    }
+
+    /// What a dispatch under `token` runs in place of the title's own program.
+    #[inline]
+    pub(crate) fn bound(&self, token: Token) -> Option<&ID3D12PipelineState> {
+        self.raw(token).filter(|_| self.program != MATERIAL || !SOFT_EDGE.on())
+    }
+
+    /// Whether a dispatch that ran `pso` is what a raw frame wants of this program. The material
+    /// masks may run either form, and the switch may change between binding and counting.
+    pub(crate) fn serves(&self, token: Token, pso: usize, title: usize) -> bool {
+        self.raw(token).is_some_and(|raw| served(self.program, pso, raw.as_raw() as usize, title))
     }
 
     pub(crate) fn make(&self, stage: &Stage, root: &ID3D12RootSignature, keep: u16) {
@@ -168,5 +196,22 @@ fn made(
             tracing::warn!(%hash, keep, %error, "rr raw variant: refused, the stock program stays bound");
             Err(Refusal::PsoRefused)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rrraw::state::{CULL, PROGRAMS};
+
+    #[test]
+    fn only_the_material_masks_may_run_the_titles_own_form_in_a_raw_frame() {
+        let (raw, title, other) = (1, 2, 3);
+        for program in PROGRAMS {
+            assert!(served(program, raw, raw, title));
+            assert_eq!(served(program, title, raw, title), program == MATERIAL);
+            assert!(!served(program, other, raw, title));
+        }
+        assert_ne!(MATERIAL, CULL);
     }
 }
