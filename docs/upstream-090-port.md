@@ -61,7 +61,7 @@ All of these are in F1 and in the launcher.
   this needed Ultra.
 - **Texture sharpness**: Soft by default. Sharp is the upstream default, but
   that bias made dot patterns on car grilles at native 1080p.
-- **16x anisotropic filtering** (on) and **Rain fix** (on).
+- **Anisotropic filtering** (16x) and **Rain fix** (on).
 - **Smooth frame pacing** (on): evens out short and long frames when the
   processor is the limit. It rests while frame generation runs.
 - More Neural Rendering, HDR and stick options, a 120 FPS cap, NIS sharpening.

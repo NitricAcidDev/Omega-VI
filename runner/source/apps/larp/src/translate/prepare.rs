@@ -151,9 +151,9 @@ fn adapter_identity(luid: u64) -> Option<AdapterIdentity> {
 
 // The LUID selects the device for this boot only. Persist PCI location to
 // distinguish identical cards. Bump the version for pipeline layout changes.
-fn warm_bucket(id: AdapterIdentity, console: &str, wave32: bool, aniso16: bool, stub_ps: &[u8]) -> blake3::Hash {
+fn warm_bucket(id: AdapterIdentity, console: &str, wave32: bool, samplers: u8, stub_ps: &[u8]) -> blake3::Hash {
     let mut hash = blake3::Hasher::new();
-    // v2: the static samplers filter at 16x or at the title's own level.
+    // v2: the static samplers' level (`larp_gpu::sampler_pipeline_mark`).
     hash.update(b"offline-pipelines-v2");
     for part in [id.vendor, id.device, id.sub_vendor, id.subsystem, id.revision]
         .into_iter()
@@ -163,7 +163,7 @@ fn warm_bucket(id: AdapterIdentity, console: &str, wave32: bool, aniso16: bool, 
     }
     hash.update(&id.umd.to_le_bytes());
     hash.update(blake3::hash(stub_ps).as_bytes());
-    hash.update(&[u8::from(wave32), u8::from(aniso16)]);
+    hash.update(&[u8::from(wave32), samplers]);
     hash.update(console.as_bytes());
     hash.finalize()
 }
@@ -749,7 +749,7 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
             identity,
             larp_gpu::console::current().name(),
             emit::host_uses_wave32(),
-            larp_gpu::sampler_options().1,
+            larp_gpu::sampler_pipeline_mark(),
             &stub_ps.dxil,
         );
         let force = std::env::var("LARP_PREPARE_FORCE_PIPELINES").ok();
@@ -1026,7 +1026,7 @@ mod tests {
         let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("offline-warm-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        (dir, warm_bucket(GPU, "X", true, true, b"stub"))
+        (dir, warm_bucket(GPU, "X", true, 1, b"stub"))
     }
 
     fn attempt(cache: &WarmedPipelines, id: u8, success: bool, millis: u64) -> PipelineCheck {
@@ -1048,7 +1048,7 @@ mod tests {
     fn bucket_survives_reboot_but_tracks_pci_driver_settings_and_stub() {
         // The boot-specific handle is only used to look up the stable identity.
         let resolve = |_luid: u64| GPU;
-        let key = |gpu| warm_bucket(gpu, "X", true, true, b"stub");
+        let key = |gpu| warm_bucket(gpu, "X", true, 1, b"stub");
         let bucket = key(resolve(1));
         assert_eq!(bucket, key(resolve(99)));
         for other in [
@@ -1064,15 +1064,15 @@ mod tests {
         ] {
             assert_ne!(bucket, key(other));
         }
-        assert_ne!(bucket, warm_bucket(GPU, "S", true, true, b"stub"));
-        assert_ne!(bucket, warm_bucket(GPU, "X", false, true, b"stub"));
-        assert_ne!(bucket, warm_bucket(GPU, "X", true, true, b"stuB"));
+        assert_ne!(bucket, warm_bucket(GPU, "S", true, 1, b"stub"));
+        assert_ne!(bucket, warm_bucket(GPU, "X", false, 1, b"stub"));
+        assert_ne!(bucket, warm_bucket(GPU, "X", true, 1, b"stuB"));
     }
 
     #[test]
     fn a_change_of_anisotropic_filtering_checks_the_pipelines_again() {
         let (dir, on) = warm_fixture();
-        let off = warm_bucket(GPU, "X", true, false, b"stub");
+        let off = warm_bucket(GPU, "X", true, 0, b"stub");
         assert_ne!(on, off);
         let warm = |bucket| {
             let cache = WarmedPipelines::open(&dir, bucket, None, false);

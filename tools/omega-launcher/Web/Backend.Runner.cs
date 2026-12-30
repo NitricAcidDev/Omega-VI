@@ -82,6 +82,10 @@ internal sealed partial class Backend
             string[] choices = fields[(hasDefault ? 8 : 7)..];
             if (choices.Length == 0) continue;
             string value = atLaunch ? output : values.GetValueOrDefault(fields[0], "");
+            // Saved when the row was a switch between 16x and the game's own level. The runner
+            // reads these the same way.
+            if (fields[0] == "anisotropic_filtering" && !choices.Contains(value, StringComparer.Ordinal))
+                value = value switch { "on" => "16x", "off" => "game", _ => value };
             if (!choices.Contains(value, StringComparer.Ordinal)) value = "";
             settings.Add(new(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
                 atLaunch, choices, value, fallback));

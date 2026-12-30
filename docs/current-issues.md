@@ -40,6 +40,31 @@ Still open:
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.
 - **Hitches.** 117 frames of 60 ms or more in 84 minutes, 95 of them mostly `thin_wait_ms`.
 
+## Anisotropic levels and texture filtering (29 December)
+
+On branch `texture-filtering`. Compiled and unit tested on 30 December (runner tests of `larp-game`,
+`larp-gpu`, `larp-hle` and `larp`, launcher tests, policy check). **Not run in the game yet**, so neither
+the picture nor the cost has been seen.
+
+What was there already: a switch between 16x and the title's own level (2x to 8x), on by default and
+working (the play logs show `16x anisotropic filtering ... on=true` and its four extra samplers).
+Only samplers the title already makes anisotropic were raised. **Texture sharpness**
+(`texture_sharpness`) moves the level of detail and is unchanged.
+
+- **Anisotropic filtering** (`anisotropic_filtering`, `LARP_ANISO_16`): Off, 2x, 4x, 8x, 16x
+  (default) or the game's own. A saved `on` is 16x and a saved `off` still means the game's own;
+  the new real off is saved as `none`.
+- **Texture filtering** (`texture_filtering`, `OMEGA_TEXTURE_FILTERING`): High also makes the title's
+  bilinear and trilinear material samplers anisotropic, at the level above. Off by default. How many
+  there are is not known: the log says `a material sampler without anisotropy gets it` if there is one.
+- Both apply at the next start. At 16x and at the game's own level the stored pipelines keep their
+  identity. Another level makes the pipelines with one of the title's four anisotropic static
+  samplers again (45 of 6859 when 16x came in). No translated shader changes.
+
+Expected cost next to 16x on the owner's card. **Estimates, not measured:** 8x and 4x save under
+0.3 ms a frame, 2x and Off perhaps 0.3 to 0.8 ms and look clearly blurrier on roads, High costs 0 to
+0.5 ms. Measure with the same save and camera, frame generation off.
+
 ## Benchmark page (VIrage) has not flown in the game yet (28 December)
 
 The page was tested with a stand-in for the runner on isolated storage: the real

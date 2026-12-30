@@ -175,7 +175,7 @@ fn pipeline_keys() {
                 "fn folder()",
             )),
         ],
-        "1119186be6a310fdb4205c91bf77116f48e532130ce80f2c46a630494e8a8b49",
+        "14f324f90a994599c2f94cb80f61f088a55d77d8b5f4bbe1b9c8f48915011c80",
     );
     pin(
         "pipeline keys",
@@ -213,7 +213,7 @@ fn pipeline_keys() {
         // The same generation, place order and per-run suffixes are covered by
         // places_lookup_encodes_title_and_unlisted_with_generation and
         // refused_priming_keeps_even_title_places_local_to_the_run.
-        "da9dfcbacb39f0bf435f7c9806c693976f1a01f4312c2c52e287da7d18c5d729",
+        "1c3a56c73534426db64a20e20bd24188a9b8155ee70482021eb6ef568dcb379f",
     );
     // Identical keys still miss if the host bucket or payload format moves.
     pin(
