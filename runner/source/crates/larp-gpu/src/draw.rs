@@ -17989,6 +17989,16 @@ mod tests {
     }
 
     #[test]
+    fn only_the_exposures_sums_wait_for_what_cleared_them() {
+        let waits = |hash: &str| {
+            let stage = crate::pipeline::host::Stage::test_stage("compute", hash, None);
+            crate::indirect::PipelineFlags::new(&[stage]).needs_exposure_wait()
+        };
+        assert!(waits("214cae4f6e1ef745"));
+        assert!(!waits("e622b718b6d9b057") && !waits("2dc364df5d3278b8"));
+    }
+
+    #[test]
     fn window_mask_wait_is_only_for_the_distant_window_pixel_shader() {
         let flags = |stages: &[(&'static str, &str)]| {
             let stages: Vec<_> = stages.iter()

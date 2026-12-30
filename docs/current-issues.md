@@ -129,7 +129,8 @@ checked with a real game run.** To check:
 
 ## Fixes by way of Suspect Native 3.2.0 (30 December)
 
-On local branch `suspect-fixes`, over `live-switches`. **Not seen in game.** No shader of the title's is
+On local branch `suspect-fixes`, over `live-switches`. 3,670 runner tests and the policy check passed
+on 30 December. **Not seen in game.** No shader of the title's is
 translated again; the replaced ones are made once at the next start.
 
 | Part | What it does | Switch |
