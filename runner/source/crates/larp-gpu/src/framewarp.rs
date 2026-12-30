@@ -1686,7 +1686,7 @@ impl NgxLatewarpState {
 
         // SAFETY: inputs in NON_PIXEL_SHADER_RESOURCE, output in UNORDERED_ACCESS,
         // `self.mats` lives throughout the evaluate call.
-        let r = unsafe { (ngx.evaluate)(list.as_raw(), self.handle, self.params, std::ptr::null()) };
+        let r = crate::pipeline::host::with_bind_lock(|| unsafe { (ngx.evaluate)(list.as_raw(), self.handle, self.params, std::ptr::null()) });
         if !crate::dlss::succeeded(r) {
             tracing::warn!(
                 result = format_args!("{r:#x}"),

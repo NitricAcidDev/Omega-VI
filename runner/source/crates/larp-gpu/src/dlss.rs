@@ -2993,7 +2993,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                         map.set_pointer(c"ViewToClipMatrix", vtc.as_ref().map_or(std::ptr::null(), |m| m.as_ptr().cast()));
                         list.flush_pending_barriers();
                         // SAFETY: open host list, live RR feature, guide textures and parameter map.
-                        unsafe { (ngx.evaluate)(raw, feature.handle as *const c_void, map.params, std::ptr::null()) }
+                        crate::pipeline::host::with_bind_lock(|| unsafe { (ngx.evaluate)(raw, feature.handle as *const c_void, map.params, std::ptr::null()) })
                     })
                 };
                 state.after_foreign(list);
@@ -3138,7 +3138,7 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                     map.set_resource(c"DLSS.Input.Bias.Current.Color.Mask", sr_reactive.unwrap_or(std::ptr::null_mut()));
                     list.flush_pending_barriers();
                     // SAFETY: an open host list, a live feature and its map.
-                    unsafe { (ngx.evaluate)(raw, feature.handle as *const c_void, map.params, std::ptr::null()) }
+                    crate::pipeline::host::with_bind_lock(|| unsafe { (ngx.evaluate)(raw, feature.handle as *const c_void, map.params, std::ptr::null()) })
                 })
             };
             state.after_foreign(list);
@@ -3329,7 +3329,7 @@ pub(crate) mod offline {
             map.set_pointer(c"WorldToViewMatrix", to_view.as_ptr().cast());
             map.set_pointer(c"ViewToClipMatrix", to_clip.as_ptr().cast());
             // SAFETY: an open list, a live feature, and textures that outlive the call and its list.
-            let result = unsafe { (ngx.evaluate)(list, feature.handle as *const _, map.params, std::ptr::null()) };
+            let result = crate::pipeline::host::with_bind_lock(|| unsafe { (ngx.evaluate)(list, feature.handle as *const _, map.params, std::ptr::null()) });
             assert!(succeeded(result), "NGX evaluation {result:#x}");
         }
     }
@@ -3855,7 +3855,7 @@ mod tests {
                 map.set_resource(c"GBuffer.SpecularMvec", vectors.as_raw());
             }
             // SAFETY: inputs and feature live until synchronous execution completes.
-            let result = unsafe { (ngx.evaluate)(list.list.as_raw(), feature.handle as *const _, map.params, std::ptr::null()) };
+            let result = crate::pipeline::host::with_bind_lock(|| unsafe { (ngx.evaluate)(list.list.as_raw(), feature.handle as *const _, map.params, std::ptr::null()) });
             assert!(super::succeeded(result), "NGX evaluation {result:#x}");
             drop(held);
             list.close();

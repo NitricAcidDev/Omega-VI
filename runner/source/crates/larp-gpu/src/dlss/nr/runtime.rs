@@ -749,13 +749,15 @@ impl Feature {
         configure(&self.params.map);
         // SAFETY: feature and map from this session, open list, inputs held
         // through submission and fence retirement by the presenter.
-        self.session.call(|calls| unsafe {
-            (calls.evaluate)(
-                list.as_raw(),
-                self.handle as *const c_void,
-                self.params.map.params,
-                std::ptr::null(),
-            )
+        self.session.call(|calls| {
+            crate::pipeline::host::with_bind_lock(|| unsafe {
+                (calls.evaluate)(
+                    list.as_raw(),
+                    self.handle as *const c_void,
+                    self.params.map.params,
+                    std::ptr::null(),
+                )
+            })
         })
     }
 }
