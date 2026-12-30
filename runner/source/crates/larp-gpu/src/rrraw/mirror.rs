@@ -31,10 +31,11 @@ use super::guides::{self, water::BIAS_AT};
 use super::hit::{self, Camera};
 use super::layers;
 
-/// `OMEGA_WATER_MIRROR=0`: every pixel of water has its own ray only, as before.
+/// `OMEGA_WATER_MIRROR=1`. Without it every pixel of water has its own ray only: Ray Reconstruction
+/// makes a sharper picture of those (`rrraw_the_harbour_through_ray_reconstruction`), hardly less steady.
 pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_MIRROR").is_ok_and(|v| v.trim() == "0"))
+    *ON.get_or_init(|| std::env::var("OMEGA_WATER_MIRROR").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// Pixels to a texel of the mirror's picture, and how much more of the view it covers than the screen.

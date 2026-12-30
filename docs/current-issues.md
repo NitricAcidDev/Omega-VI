@@ -29,8 +29,12 @@ Still open:
   street) a texture waits 0.1 s in the middle and up to 0.4 s, while its read and unpacking take
   almost nothing. `texture arrival` lines show it.
 - **Water still flickers and looks fuzzy with raw reflections.** Raw turns off the title's own
-  filter, and Ray Reconstruction was told the sky's distance for every water ray. A fix is being
-  tested.
+  filter. Ray Reconstruction was also told the sky's distance for every water ray; that is right now
+  (`OMEGA_WATER_HIT=0` for the old way), but it made no visible difference in the offline harbour test.
+  Keeping the rays in a mirror picture over frames (`OMEGA_WATER_MIRROR=1`, off) lost there: blurrier than
+  the single rays, 8 % less flashing with a still camera and 23 % more with a moving one. The test,
+  `rrraw_the_harbour_through_ray_reconstruction`, does not show the flicker of the game, so the cause is
+  still open. Next: compare the guides the title gives (its water normals have a random part).
 - **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
   frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.

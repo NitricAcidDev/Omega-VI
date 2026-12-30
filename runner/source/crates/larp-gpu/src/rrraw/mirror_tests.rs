@@ -134,11 +134,13 @@ fn seen_by(view: &View) -> Seen {
 
 #[test]
 fn rrraw_the_mirror_steadies_small_lamps_and_keeps_their_light_as_the_eye_moves() {
+    const WIDE: usize = 400;
+    const HIGH: usize = 280;
     let world = world();
     for speed in [0.0, 6.0] {
         let mut f = Fixture::new();
         let passes = passes_of(&f);
-        let mut view = View { size: [200, 160], focal: 772.0, place: [0.0, 0.0, 3.6], pitch: 0.2, yaw: 0.0, jitter: [0.0; 2] };
+        let mut view = View { size: [WIDE, HIGH], focal: 772.0, place: [0.0, 0.0, 3.6], pitch: 0.2, yaw: 0.0, jitter: [0.0; 2] };
         let size = view.size.map(|n| n as u32);
         let kept = Kept::new(&f.device, size).unwrap();
         let (mut told, mut frames, mut time) = (Vec::new(), Vec::new(), 0.0);
@@ -152,7 +154,7 @@ fn rrraw_the_mirror_steadies_small_lamps_and_keeps_their_light_as_the_eye_moves(
         }
         f.run();
         // Away from the edges, whose rays lie off this small picture's mirror.
-        let inner: Vec<usize> = (0..200 * 160).filter(|i| (30..170).contains(&(i % 200)) && (20..140).contains(&(i / 200)) && told[*i].water).collect();
+        let inner: Vec<usize> = (0..WIDE * HIGH).filter(|i| (60..WIDE - 60).contains(&(i % WIDE)) && (40..HIGH - 40).contains(&(i / WIDE)) && told[*i].water).collect();
         let shown = |frame: usize| -> Vec<V3> {
             let light = light(&frames[frame]);
             inner.iter().map(|&i| light[i].map(|c| c * told[i].fresnel)).collect()
@@ -160,7 +162,7 @@ fn rrraw_the_mirror_steadies_small_lamps_and_keeps_their_light_as_the_eye_moves(
         let own: Vec<V3> = inner.iter().map(|&i| told[i].color.map(|c| c * told[i].fresnel)).collect();
         let axes = view.axes();
         let steady = View { jitter: [0.0; 2], ..view };
-        let truth = across(inner.len(), |n, random| world.truth(&steady, &axes, inner[n] % 200, inner[n] / 200, 1.0, 25, time, random), 77);
+        let truth = across(inner.len(), |n, random| world.truth(&steady, &axes, inner[n] % WIDE, inner[n] / WIDE, 1.0, 25, time, random), 77);
         let (last, before) = (shown(7), shown(6));
         let sum = |of: &[V3]| of.iter().flatten().sum::<f32>();
         println!("speed {speed}: light own {} mirror {} | off the truth own {} mirror {} | frame to frame {}",
@@ -235,11 +237,11 @@ fn rrraw_time_of_the_water_mirror() {
     unsafe { f.device.CreateQueryHeap(&desc, &mut heap).unwrap() };
     let heap = heap.unwrap();
     const TIMES: u64 = 12;
-    record(&mut f, &passes, &kept, 1, view.size, &seen_by(&view), &rough);
+    let mut reads = vec![record(&mut f, &passes, &kept, 1, view.size, &seen_by(&view), &rough)];
     // (The uploads and the copy back of each frame are in it too: the least of what it can say is the most it costs.)
     unsafe { f.list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 0) };
     for n in 0..TIMES {
-        record(&mut f, &passes, &kept, 2 + n, view.size, &seen_by(&view), &rough);
+        reads.push(record(&mut f, &passes, &kept, 2 + n, view.size, &seen_by(&view), &rough));
     }
     unsafe { f.list.EndQuery(&heap, D3D12_QUERY_TYPE_TIMESTAMP, 1) };
     let back = f.readback_buffer(16);
@@ -280,8 +282,11 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
     let shakes: Vec<[f32; 2]> = (0..32).map(|_| [random.next() - 0.5, random.next() - 0.5]).collect();
     let mut results = Vec::new();
     let at = |n: usize| 5.0 + n as f32 / 36.0;
+    // Along the shore, as someone who walks fast.
+    let step = 3.0 / 36.0;
+    let eye = |n: usize| View { place: [step * n as f32, 0.0, 3.6], ..first };
     const FRAMES: usize = 40;
-    for mirrored in [false, true] {
+    for (mirrored, told_far) in [(false, true), (false, false), (true, false)] {
         let mut cleaner = Offline::new(render, output);
         let mut f = Fixture::on_device(host.device.clone());
         let kept = Kept::new(&host.device, render).unwrap();
@@ -290,7 +295,7 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
         f.run();
         let mut last = Vec::new();
         for n in 0..FRAMES {
-            let view = View { jitter: shakes[n % 32], ..first };
+            let view = View { jitter: shakes[n % 32], ..eye(n) };
             let told = texels(&world, &view, at(n), n as u64 + 1);
             let shown: Vec<V3> = if mirrored {
                 let mut f = Fixture::on_device(host.device.clone());
@@ -314,10 +319,11 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
                 [x, y, z, if p.water { p.rough } else { 1.0 }]
             })));
             let hit = f.texture(render, DXGI_FORMAT_R16_FLOAT, 2,
-                &halves(told.iter().map(|p| [if p.water && p.hit >= 0.0 { p.hit } else { 65504.0 }])), GUIDES_READ, false);
+                &halves(told.iter().map(|p| [if p.water && p.hit >= 0.0 && !told_far { p.hit } else { 65504.0 }])), GUIDES_READ, false);
             let depth = f.texture(render, DXGI_FORMAT_R32_FLOAT, 4,
                 &bytes_u32(told.iter().map(|p| (NEAR / if p.water { p.depth } else { SHORE }).to_bits())), GUIDES_READ, false);
-            let vectors = f.texture(render, DXGI_FORMAT_R16G16_FLOAT, 4, &vec![0; size[0] * size[1] * 4], GUIDES_READ, false);
+            let vectors = f.texture(render, DXGI_FORMAT_R16G16_FLOAT, 4,
+                &halves(told.iter().map(|p| [step * first.focal / if p.water { p.depth } else { SHORE }, 0.0])), GUIDES_READ, false);
             cleaner.clean(f.list.as_raw(), &Frame {
                 color: &color, output: &picture, depth: &depth, vectors: &vectors, albedo: &albedo, specular: &specular,
                 normals: &normals, hit: &hit, camera: camera(&view),
@@ -335,14 +341,19 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
     }
     let axes = first.axes();
     let truth: Vec<Vec<V3>> = (FRAMES - 2..FRAMES).map(|n| {
-        across(out[0] * out[1], |i, random| world.truth(&first, &axes, i % out[0], i / out[0], 1.5, 16, at(n), random), n as u64 + 900)
+        across(out[0] * out[1], |i, random| world.truth(&eye(n), &axes, i % out[0], i / out[0], 1.5, 64, at(n), random), n as u64 + 900)
     }).collect();
     println!("truth: frame to frame {}", apart(&truth[0], &truth[1]));
-    for (name, frames) in ["own rays", "mirror"].iter().zip(&results) {
+    for (name, frames) in ["own rays, all told as far", "own rays", "mirror"].iter().zip(&results) {
         let steps: f32 = frames.windows(2).map(|w| apart(&w[0], &w[1])).sum::<f32>() / 5.0;
-        println!("{name}: off the truth {} frame to frame {steps}", apart(&frames[5], &truth[1]));
+        // What is there for one frame only.
+        let flash: f32 = frames.windows(3).map(|w| {
+            let between: Vec<V3> = w[0].iter().zip(&w[2]).map(|(a, b)| std::array::from_fn(|k| 0.5 * (a[k] + b[k]))).collect();
+            apart(&w[1], &between)
+        }).sum::<f32>() / 4.0;
+        println!("{name}: off the truth {} frame to frame {steps} flash {flash}", apart(&frames[5], &truth[1]));
     }
     for (n, name) in [(4usize, "before"), (5, "last")] {
-        save(name, out, &[&truth[n - 4], &results[0][n], &results[1][n]]);
+        save(name, out, &[&truth[n - 4], &results[0][n], &results[1][n], &results[2][n]]);
     }
 }

@@ -1668,6 +1668,8 @@ pub(super) mod tests {
                 )]);
             }
             self.uploads.push(buffer);
+            // (A test may drop it before the list has run.)
+            self.uploads.push(texture.clone());
             texture
         }
 
