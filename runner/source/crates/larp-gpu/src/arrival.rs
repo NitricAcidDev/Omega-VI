@@ -29,11 +29,12 @@ use std::time::{Duration, Instant};
 const EVERY: Duration = Duration::from_secs(30);
 /// The game dropped the texture before it arrived, or the levels it asked for were never taken.
 const GIVEN_UP: Duration = Duration::from_secs(30);
-/// Samples of other reads kept for a line. Past it every new one replaces an older one.
+/// Samples of other reads kept for a line, picked evenly from all of them.
 const OTHERS_MOST: usize = 4096;
 const STAGES: [&str; 6] = ["queue", "read", "decode", "upload", "notice", "drain"];
 
 struct Landing {
+    submitted: Instant,
     began: Instant,
     read_us: u64,
     decoded: Instant,
@@ -51,6 +52,8 @@ struct Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Row {
     stages: [u64; 6],
+    /// The part of `queue` before the game submitted the read: its own batching.
+    batch: u64,
     frames: u64,
     cached: bool,
 }
@@ -74,6 +77,7 @@ struct State {
     rows: Vec<Row>,
     others: Vec<[u64; 2]>,
     others_seen: u64,
+    random: u64,
     replaced: u64,
     since: Option<Instant>,
 }
@@ -85,6 +89,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     rows: Vec::new(),
     others: Vec::new(),
     others_seen: 0,
+    random: 0x9E37_79B9_7F4A_7C15,
     replaced: 0,
     since: None,
 });
@@ -151,17 +156,18 @@ impl State {
     fn sent(&mut self, now: Instant, frame: u64) {
         for Taken { step, at } in self.taken.drain(..) {
             let drain = us(now.saturating_duration_since(at));
-            let (stages, cached) = match &step.last {
+            let (stages, batch, cached) = match &step.last {
                 Some(l) => {
                     let work = us(l.decoded.saturating_duration_since(l.began));
                     let read = l.read_us.min(work);
                     let queue = us(l.began.saturating_duration_since(step.asked));
                     let upload = us(l.landed.saturating_duration_since(l.decoded));
                     let notice = us(at.saturating_duration_since(l.landed));
-                    ([queue, read, work - read, upload, notice, drain], false)
+                    ([queue, read, work - read, upload, notice, drain],
+                        us(l.submitted.saturating_duration_since(step.asked)).min(queue), false)
                 }
                 None if step.buffers.is_empty() => {
-                    ([0, 0, 0, 0, us(at.saturating_duration_since(step.asked)), drain], true)
+                    ([0, 0, 0, 0, us(at.saturating_duration_since(step.asked)), drain], 0, true)
                 }
                 // Taken although no read of it was seen to land.
                 None => {
@@ -169,7 +175,7 @@ impl State {
                     continue;
                 }
             };
-            self.rows.push(Row { stages, frames: frame.saturating_sub(step.frame), cached });
+            self.rows.push(Row { stages, batch, frames: frame.saturating_sub(step.frame), cached });
         }
     }
 
@@ -177,7 +183,15 @@ impl State {
         if self.others.len() < OTHERS_MOST {
             self.others.push(sample);
         } else {
-            self.others[(self.others_seen % OTHERS_MOST as u64) as usize] = sample;
+            // Any sample of the stretch is kept with the same chance: the ones that waited in a
+            // burst must not all give way to the calm after it.
+            self.random ^= self.random << 13;
+            self.random ^= self.random >> 7;
+            self.random ^= self.random << 17;
+            let to = self.random % (self.others_seen + 1);
+            if let Some(slot) = self.others.get_mut(to as usize) {
+                *slot = sample;
+            }
         }
         self.others_seen += 1;
     }
@@ -234,7 +248,7 @@ pub fn read_took(d: Duration) {
 pub fn landed(began: Began, decoded: Instant) {
     let mut s = state();
     if let Some(owner) = began.texture {
-        let landing = Landing { began: began.at, read_us: READ_US.get(), decoded, landed: Instant::now() };
+        let landing = Landing { submitted: began.submitted, began: began.at, read_us: READ_US.get(), decoded, landed: Instant::now() };
         s.landed(owner, landing);
     } else {
         let queue = us(began.at.saturating_duration_since(began.submitted));
@@ -328,7 +342,7 @@ impl Batch {
             textures = read.len(),
             total = %Ms(spread(read.iter().map(Row::total))),
             slowest, share, frames, frames_p95,
-            queue = %stage(0), read = %stage(1), decode = %stage(2), upload = %stage(3),
+            queue = %stage(0), of_it_game_batching = %Ms(spread(read.iter().map(|r| r.batch))), read = %stage(1), decode = %stage(2), upload = %stage(3),
             notice = %stage(4), drain = %stage(5),
             cached = self.rows.len() - read.len(),
             cached_total = %Ms(spread(self.rows.iter().filter(|r| r.cached).map(Row::total))),
@@ -354,6 +368,7 @@ mod tests {
             rows: Vec::new(),
             others: Vec::new(),
             others_seen: 0,
+            random: 1,
             replaced: 0,
             since: None,
         }
@@ -370,13 +385,13 @@ mod tests {
         let owner = s.owner(0x1040).unwrap();
         assert_eq!(owner, (7, t));
         assert!(s.owner(0x1100).is_none());
-        let landing = |a, read_us, b, c| Landing { began: ms(a), read_us, decoded: ms(b), landed: ms(c) };
+        let landing = |a, read_us, b, c| Landing { submitted: ms(1), began: ms(a), read_us, decoded: ms(b), landed: ms(c) };
         s.landed(owner, landing(4, 1000, 9, 11));
         s.landed(owner, landing(2, 1000, 3, 5));
         let step = s.forget(7).unwrap();
         s.taken.push(Taken { step, at: ms(41) });
         s.sent(ms(50), 12);
-        assert_eq!(s.rows, [Row { stages: [4000, 1000, 4000, 2000, 30_000, 9000], frames: 2, cached: false }]);
+        assert_eq!(s.rows, [Row { stages: [4000, 1000, 4000, 2000, 30_000, 9000], batch: 1000, frames: 2, cached: false }]);
         assert_eq!(s.rows[0].total(), 50_000);
         assert_eq!(dominant(&s.rows), ("notice", 60));
         assert!(s.buffers.is_empty());
@@ -392,11 +407,11 @@ mod tests {
         s.asked(1, t + Duration::from_millis(1), 1);
         assert_eq!(s.replaced, 1);
         // The old request's read lands late: not the new one's.
-        s.landed(old, Landing { began: t, read_us: 0, decoded: t, landed: t });
+        s.landed(old, Landing { submitted: t, began: t, read_us: 0, decoded: t, landed: t });
         let step = s.forget(1).unwrap();
         s.taken.push(Taken { step, at: t + Duration::from_millis(31) });
         s.sent(t + Duration::from_millis(33), 2);
-        assert_eq!(s.rows, [Row { stages: [0, 0, 0, 0, 30_000, 2000], frames: 1, cached: true }]);
+        assert_eq!(s.rows, [Row { stages: [0, 0, 0, 0, 30_000, 2000], batch: 0, frames: 1, cached: true }]);
     }
 
     #[test]
@@ -406,7 +421,12 @@ mod tests {
             s.other([n, 0]);
         }
         assert_eq!((s.others.len(), s.others_seen), (OTHERS_MOST, OTHERS_MOST as u64 + 3));
-        assert_eq!(s.others[2], [OTHERS_MOST as u64 + 2, 0]);
+        for n in 0..OTHERS_MOST as u64 * 9 {
+            s.other([1 << 40, n]);
+        }
+        // About a tenth of the samples are from the first tenth of the reads.
+        let early = s.others.iter().filter(|o| o[0] < 1 << 40).count();
+        assert!((OTHERS_MOST / 20..OTHERS_MOST / 5).contains(&early), "{early}");
         assert_eq!(spread([3, 1, 2].into_iter()), [2, 3, 3]);
         assert_eq!(spread(std::iter::empty()), [0; 3]);
         let t = Instant::now();
