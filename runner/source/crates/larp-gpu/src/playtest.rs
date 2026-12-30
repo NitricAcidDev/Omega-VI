@@ -14,7 +14,12 @@
 //!
 //! Only a switch that keeps the picture may be a [`Trial::live`] one. One that acts on what is
 //! made after it (a build flag, a pipeline) is a [`Trial::per_start`]: one side for a whole run,
-//! the other in the next.
+//! the other in the next. One that changes the picture is a [`Trial::by_hand`]: never measured, but
+//! as live as the first kind.
+//!
+//! A live switch can also be set by hand while the game runs ([`set_by_hand`]; `larp_hle::live`
+//! reads the file and F1 lists them). It then stays there, also against its variable, and is not
+//! measured until it is let go.
 
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -43,6 +48,7 @@ const ON: u8 = 2;
 enum Kind {
     Live,
     PerStart,
+    ByHand,
 }
 
 /// A switch that can be measured while the game is played (module comment).
@@ -63,6 +69,11 @@ impl Trial {
     /// One that holds for a whole run.
     pub const fn per_start(name: &'static str, variable: &'static str, default: bool) -> Self {
         Self { name, variable, default, kind: Kind::PerStart, now: AtomicU8::new(UNASKED) }
+    }
+
+    /// One that may change between any two frames and changes the picture: for comparing by eye.
+    pub const fn by_hand(name: &'static str, variable: &'static str, default: bool) -> Self {
+        Self { name, variable, default, kind: Kind::ByHand, now: AtomicU8::new(UNASKED) }
     }
 
     /// Whether it is on now. Cheap enough for a hot path.
@@ -91,11 +102,14 @@ impl Trial {
         }
         let forced = std::env::var(self.variable).ok().and_then(|value| word(&value));
         let tested = forced.is_none() && asked().is_some_and(|names| wants(names, self.name));
-        let on = match (forced, self.kind) {
+        let rest = match (forced, self.kind) {
             (Some(on), _) => on,
             (None, Kind::PerStart) if tested => other_side(self.name, self.default),
             _ => self.default,
         };
+        // The file may name a switch before the code first asks for it.
+        let on = if self.kind == Kind::PerStart { rest } else { tests.hand(self.name).unwrap_or(rest) };
+        tests.known.push(Known { trial: self, rest });
         self.set(on);
         if tested && self.kind == Kind::Live {
             tests.trials.push(Tested { trial: self, tally: Tally::default() });
@@ -284,15 +298,24 @@ impl Round {
     }
 }
 
+/// A switch the code has asked for, and its side when nobody holds or measures it.
+struct Known {
+    trial: &'static Trial,
+    rest: bool,
+}
+
 struct Tests {
     trials: Vec<Tested>,
+    known: Vec<Known>,
+    /// The switches set by hand, by name.
+    hand: Vec<(String, bool)>,
     round: Option<Round>,
     seed: u64,
     /// The card's idle time since the start, at the frame before.
     still: u64,
 }
 
-static TESTS: Mutex<Tests> = Mutex::new(Tests { trials: Vec::new(), round: None, seed: 0, still: 0 });
+static TESTS: Mutex<Tests> = Mutex::new(Tests { trials: Vec::new(), known: Vec::new(), hand: Vec::new(), round: None, seed: 0, still: 0 });
 
 fn tests() -> MutexGuard<'static, Tests> {
     TESTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -311,6 +334,29 @@ impl Tests {
         self.seed & 0x10 != 0
     }
 
+    fn hand(&self, name: &str) -> Option<bool> {
+        self.hand.iter().find(|(of, _)| of == name).map(|&(_, on)| on)
+    }
+
+    /// Holds the switches of `wanted` and lets the others go.
+    fn set_by_hand(&mut self, wanted: Vec<(String, bool)>) {
+        // A round under way would set its switch again, and has seen another one change.
+        if self.hand != wanted {
+            self.end();
+        }
+        let before = std::mem::replace(&mut self.hand, wanted);
+        for known in &self.known {
+            let trial = known.trial;
+            let was = before.iter().find(|(of, _)| of == trial.name).map(|&(_, on)| on);
+            let now = self.hand(trial.name);
+            if was == now || trial.kind == Kind::PerStart {
+                continue;
+            }
+            trial.set(now.unwrap_or(known.rest));
+            tracing::info!(name = trial.name, on = now.unwrap_or(known.rest), held = now.is_some(), "live switch: set");
+        }
+    }
+
     /// Gives the switch back to its default.
     fn end(&mut self) -> Option<Round> {
         let round = self.round.take()?;
@@ -321,7 +367,7 @@ impl Tests {
 
     fn begin(&mut self) {
         let next = (0..self.trials.len())
-            .filter(|&at| !self.trials[at].tally.done())
+            .filter(|&at| !self.trials[at].tally.done() && self.hand(self.trials[at].trial.name).is_none())
             .min_by_key(|&at| self.trials[at].tally.rounds);
         let Some(of) = next else { return };
         let round = Round { of, on_first: self.coin(), at: 0, settling_us: 0, stretches: Default::default() };
@@ -375,6 +421,40 @@ impl Tests {
     }
 }
 
+/// A switch that can be set while the game runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Switch {
+    pub name: &'static str,
+    pub variable: &'static str,
+    /// Its side when nobody holds it.
+    pub rest: bool,
+    /// The side it is held on by hand.
+    pub held: Option<bool>,
+}
+
+/// The switches the code has asked for so far that can change while the game runs, by name.
+pub fn switches() -> Vec<Switch> {
+    let tests = tests();
+    let mut all: Vec<Switch> = tests
+        .known
+        .iter()
+        .filter(|known| known.trial.kind != Kind::PerStart)
+        .map(|known| Switch {
+            name: known.trial.name,
+            variable: known.trial.variable,
+            rest: known.rest,
+            held: tests.hand(known.trial.name),
+        })
+        .collect();
+    all.sort_by_key(|switch| switch.name);
+    all
+}
+
+/// Holds the switches of `wanted` on the side given with each, and lets all others go.
+pub fn set_by_hand(wanted: Vec<(String, bool)>) {
+    tests().set_by_hand(wanted);
+}
+
 /// Whether any switch may be measured in this run.
 #[inline]
 pub(crate) fn running() -> bool {
@@ -393,11 +473,12 @@ mod tests {
     use super::*;
 
     fn with(trials: &[&'static Trial]) -> Tests {
+        let known = trials.iter().map(|&trial| Known { trial, rest: trial.default }).collect();
         let trials = trials.iter().map(|&trial| {
             trial.set(trial.default);
             Tested { trial, tally: Tally::default() }
         }).collect();
-        Tests { trials, round: None, seed: 7, still: 0 }
+        Tests { trials, known, hand: Vec::new(), round: None, seed: 7, still: 0 }
     }
 
     /// Plays `seconds` in a place whose frames take what `cost` says for the time and the switches.
@@ -477,6 +558,32 @@ mod tests {
         let rounds = [0, 1].map(|at: usize| tests.trials[at].tally.rounds);
         assert!(rounds[0] >= 5 && rounds[0].abs_diff(rounds[1]) <= 1, "{rounds:?}");
         assert!(tests.trials.iter().all(|tested| tested.tally.mean.abs() < 0.2), "both were on at once");
+    }
+
+    #[test]
+    fn a_switch_set_by_hand_stays_and_is_not_measured_until_let_go() {
+        static HELD: Trial = Trial::live("held", "OMEGA_TEST_UNSET", true);
+        static OTHER: Trial = Trial::live("other", "OMEGA_TEST_UNSET", false);
+        let mut tests = with(&[&HELD, &OTHER]);
+        play(&mut tests, 7.0, |_| 30.0, |_| 5000);
+        tests.set_by_hand(vec![("held".to_owned(), false)]);
+        assert!(!HELD.on() && !OTHER.on() && tests.round.is_none());
+        play(&mut tests, 100.0, |_| 30.0, |_| 5000);
+        assert!(!HELD.on());
+        assert_eq!(tests.trials[0].tally.rounds, 0);
+        assert!(tests.trials[1].tally.rounds > 0);
+        tests.set_by_hand(Vec::new());
+        assert!(HELD.on() && !OTHER.on());
+        play(&mut tests, 100.0, |_| 30.0, |_| 5000);
+        assert!(tests.trials[0].tally.rounds > 0);
+    }
+
+    #[test]
+    fn a_switch_for_the_whole_run_does_not_change_by_hand() {
+        static RUN: Trial = Trial::per_start("run", "OMEGA_TEST_UNSET", true);
+        let mut tests = with(&[&RUN]);
+        tests.set_by_hand(vec![("run".to_owned(), false)]);
+        assert!(RUN.on());
     }
 
     #[test]

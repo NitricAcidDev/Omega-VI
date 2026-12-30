@@ -34,8 +34,8 @@ pub(crate) struct Inputs<'a> {
 /// that of the sea bed, or the grey of pixels with nothing drawn, and the reflections are cleaned as
 /// if the water were painted that colour. `OMEGA_WATER_ALBEDO=0` leaves it.
 fn black_albedo() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "0"))
+    static BLACK: crate::playtest::Trial = crate::playtest::Trial::by_hand("water_albedo", "OMEGA_WATER_ALBEDO", true);
+    BLACK.on()
 }
 
 /// A missing hit may otherwise borrow a reflection from behind a boat or dock.

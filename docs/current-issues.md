@@ -23,6 +23,16 @@ eight rounds, once it is 2.5 times its error. The launcher keeps the last 12 pla
 the result on Home. A build made with `OMEGA_PLAY_TEST_DEFAULT` set measures by itself, others need
 `OMEGA_PLAY_TEST=1`.
 
+**Live switches (unit tests pass, not tested in game).** Switches and settings can be changed while the
+game runs, without a new build: F1 > Advanced lists them as "Test: name", and the runner looks twice a
+second at `%LOCALAPPDATA%\Omega\live-switches.txt` (`larp_hle::live`). `switch.water_albedo = off`
+holds a switch, `setting.sharpening = 0.6` gives a setting that F1 changes at once another value for
+this run. A line taken out gives it back, settings.ini is not changed, and what the file holds at the
+start is left alone. The log has a `live switch: set` or `live setting: set` line for each change. A
+switch must be a `playtest::Trial` (`live`, or `by_hand` if it changes the picture) and shows once the
+code has asked for it. So far: `direct_writes`, `present_queue`, `reflex-sleep`, `water_albedo` and
+`copy_waits`. New code still needs a build and a restart. `OMEGA_LIVE_SWITCHES=0` turns it off.
+
 Still open:
 
 - **Textures wait in the layer's own read queue.** In bursts (a fast drive, a turn into a new

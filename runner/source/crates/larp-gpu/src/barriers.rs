@@ -1043,8 +1043,8 @@ fn dedup_globals(kept: &mut Vec<Global>) {
 /// ([`Read::widen`]). `OMEGA_COPY_WAITS=0` records the call as before.
 /// Adapted from larp `fe1e73a` (GPL-3.0-or-later), measured there on an RTX 3070 Ti.
 fn full_ahead_of_copies(globals: &mut Vec<Global>, textures: &[Texture]) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| !std::env::var("OMEGA_COPY_WAITS").is_ok_and(|v| v.trim() == "0")) {
+    static COPY_WAITS: crate::playtest::Trial = crate::playtest::Trial::by_hand("copy_waits", "OMEGA_COPY_WAITS", true);
+    if !COPY_WAITS.on() {
         return;
     }
     const LATE: u32 = SYNC_ALL | SYNC_COPY | SYNC_EXECUTE_INDIRECT;

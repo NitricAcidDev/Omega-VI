@@ -897,6 +897,38 @@ pub fn poll_external(key: &str, seen: &mut Option<std::time::SystemTime>) {
     }
 }
 
+/// Gives the option `key` another value for this run, or with `None` the file's again. Only an option
+/// that takes effect while the title runs, and never the file (`crate::live`).
+pub(crate) fn set_for_this_run(key: &str, value: Option<&str>) -> Result<(), &'static str> {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return Err("the settings are not loaded") };
+    let Some(i) = s.opts.iter().position(|o| o.def.key == key) else { return Err("no such setting") };
+    let o = &mut s.opts[i];
+    if o.env.is_some() {
+        return Err("fixed by a variable of the environment");
+    }
+    if let When::Start(why) = o.when(s.live) {
+        return Err(why);
+    }
+    let pick = match value {
+        Some(text) => parse(o.def, text).ok_or("not one of its values")?,
+        None => o.wanted,
+    };
+    if o.def.target.in_block() {
+        o.queued = Some(pick);
+        QUEUED.store(true, Ordering::Release);
+    } else {
+        o.running = pick;
+        let def = o.def;
+        ours(def, o.written());
+        if def.target == Target::Upscaler && s.live && queue_taa_for_switch(&mut s.opts) {
+            QUEUED.store(true, Ordering::Release);
+        }
+    }
+    larp_gpu::settings_applied();
+    Ok(())
+}
+
 /// The settings file a run reads: the launcher's (`OMEGA_GRAPHICS_FILE`),
 /// or else the title's own. The game and the shader preparation both ask
 /// here: a screen effect left out changes the names of its programs in the
