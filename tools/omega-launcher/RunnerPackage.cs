@@ -15,6 +15,7 @@ internal static class RunnerPackage
     internal static RunnerFolder Folder => new(Root, StorageLocation.Current);
     private static readonly string[] CoreFiles = ["omega.exe", "graphics.tsv", "LICENSE",
         "licenses/D3D12MA-LICENSE.txt", "licenses/D3D12MA-NOTICES.txt", "licenses/CREDITS.txt"];
+    /// Runners up to v4.0.0 carried SafeExit. They still install; the launcher never loads it.
     private static readonly string[] SafeExitFiles = ["builtin-mods/SafeExit.dll", "builtin-mods/SafeExit-LICENSE.txt"];
     private const long MaxCoreFile = 256L * 1024 * 1024;
     private const int MaxPackageEntries = 512;
@@ -157,7 +158,7 @@ internal static class RunnerPackage
             package.ShaderCacheRevision < 0 || package.Files is null || package.Files.Count != requiredFiles.Length || entries.Count != requiredFiles.Length + 1)
             throw new InvalidDataException("The runner package has an invalid version or file list.");
 
-        // Only known relative paths can be written. Older releases had no bundled mod.
+        // Only known relative paths can be written. Only older releases have a bundled mod.
         foreach (string name in requiredFiles)
         {
             if (!entries.TryGetValue(name, out var entry) || entry.Length <= 0 || entry.Length > MaxCoreFile ||

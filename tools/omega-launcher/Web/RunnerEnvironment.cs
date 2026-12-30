@@ -15,9 +15,8 @@ internal static class RunnerEnvironment
     internal static void Apply(ProcessStartInfo start, IReadOnlyDictionary<string, string> values)
     {
         const string prefix = "OMEGA_ENV_";
-        foreach (string mod in new[] { "OMEGA_SAFE_EXIT", "OMEGA_SIMULATION_STEP" })
-            if (!values.ContainsKey(prefix + mod) && !start.Environment.ContainsKey(mod))
-                start.Environment[mod] = "0";
+        if (!values.ContainsKey(prefix + "OMEGA_SIMULATION_STEP") && !start.Environment.ContainsKey("OMEGA_SIMULATION_STEP"))
+            start.Environment["OMEGA_SIMULATION_STEP"] = "0";
         foreach (var (key, value) in values)
         {
             if (!key.StartsWith(prefix, StringComparison.Ordinal) || value.Length > 64) continue;
@@ -30,6 +29,9 @@ internal static class RunnerEnvironment
             if (value.Length == 0) start.Environment.Remove(name);
             else start.Environment[name] = value;
         }
+        // SafeExit is no longer a default mod. Older runners still carry it and load it unless this
+        // is 0, whatever an earlier launcher saved.
+        start.Environment["OMEGA_SAFE_EXIT"] = "0";
         // Display paths contain punctuation that must never be allowed for other switches.
         if (values.TryGetValue("OMEGA_GAME_DISPLAY", out var display))
         {

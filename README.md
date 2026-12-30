@@ -329,15 +329,12 @@ with files from the custom folder. Existing saved mod choices take precedence.
 
 ### Runner options
 
-**SafeExit** and **Reduce low-FPS slow motion** are off by default in the
-launcher's **Settings**. SafeExit is bundled with the runner for offline
-play. Its in-game prompt and save support require ViceHook.
-The offline simulation option raises the supported build's simulation step
-cap from about 67 ms to 150 ms. It can reduce slow-motion effects at low
-frame rates. It does not increase FPS.
+**Reduce low-FPS slow motion** is off by default in the launcher's
+**Settings**. It applies to offline play and raises the supported build's
+simulation step cap from about 67 ms to 150 ms. It can reduce slow-motion
+effects at low frame rates. It does not increase FPS.
 
-Credits go to [hamzahadu for SafeExit](https://github.com/hamzahadu/SafeExit/releases/tag/v1.0.1)
-and [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
+Credits go to [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
 
 Key and mouse prompt pictures are from [Kenney Input Prompts](https://kenney.nl/assets/input-prompts),
 released under CC0 (public domain).

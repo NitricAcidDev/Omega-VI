@@ -231,8 +231,7 @@ reached; Stable has one from v1.7.0 on.
 
 New profiles load Kerosene only in Sandbox when it is installed. Other
 optional mods start off. Use Mods to turn on custom mods and multiplayer.
-Built-in SafeExit and the offline simulation adjustment are opt-in in
-launcher Settings. Explicit stored settings take precedence.
+The offline simulation adjustment is opt-in in launcher Settings. Explicit stored settings take precedence.
 
 The owner still needs to verify the menu caption and mode-specific loading
 in gameplay. The clean-machine source fallback still needs one run on a

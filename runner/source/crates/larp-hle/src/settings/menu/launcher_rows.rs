@@ -131,8 +131,6 @@ pub(super) const ROWS: &[Row] = &[
         &[("", "Info (normal)"), ("warn", "Warnings only"), ("debug", "Debug (large)")]),
     row("OMEGA_ENV_OMEGA_SIMULATION_STEP", 12, "Reduce low-FPS slow motion", "Lets the supported build advance more simulation time per frame below 15 FPS in single player. Does not raise FPS. Disable if physics feels unstable.", "0",
         &[("0", "off"), ("1", "on")]),
-    row("OMEGA_ENV_OMEGA_SAFE_EXIT", 12, "SafeExit protection", "Shows a confirmation before Alt+F4 or a window close in single player. Save & Exit uses ViceHook when available.", "0",
-        &[("0", "off"), ("1", "on")]),
     row("OMEGA_ENV_OMEGA_SIX_M", 12, "Load SixM", "Shows the SixM tile when the official launcher is installed.", "0",
         &[("0", "off"), ("1", "on")]),
     row("OMEGA_OMEGA_START_MENU", 12, "Start menu", "On: the game opens on Omega's start menu (Continue, GitHub, Multiplayer when a multiplayer mod is installed, Settings). Off: straight to the game's own start screen. Costs nothing once you are in the game.", "",

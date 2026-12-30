@@ -714,31 +714,15 @@ randomized hash. The latest ordinary-play log contains an occasional 25.6 ms
 thin-list wait, but used 4× frame generation and does not attribute that wait
 to shadow bookkeeping; see the performance notes. The isolated release build and graphics-catalog check passed, and a unit test matched pending order and in-flight counts across both hash modes. Compare matched gameplay with frame generation off.
 This candidate has no measured FPS gain or in-game visual verification.
-## Safe Exit stopped appearing · 23 December 2026
-
-The owner reports that the in-game safe quit no longer works. Two causes, both
-from the 21 December change that switched optional mods off by default:
-SafeExit's default went from on to off (a setting never touched reads as off),
-and with Kerosene off in Story the launcher renames `ViceHook.dll` off, which
-SafeExit needs for its prompt and save. The latest play log loaded neither.
-The default stays off; the launcher now keeps an installed ViceHook on while
-SafeExit is on. Not built or tested in game yet.
-
-## Landing-gear glyph and Safe Exit on the map
+## Landing-gear glyph
 
 The owner reports the landing-gear prompt shows C although the configured
-gear key is G, and that Safe Exit can be heard but is hidden behind the pause
-map. The effective aircraft gear key sends left-stick click, while the generic
+gear key is G. The effective aircraft gear key sends left-stick click, while the generic
 click glyph uses the on-foot C binding. Patch `171-aircraft-gear-prompt.patch`
 routes the aircraft click glyph to the effective gear binding only while
 piloting; the isolated release build and a default/rebind route unit test passed, but it must be checked in game, including a rebind and the map,
 before it is considered fixed.
 
-Safe Exit v1.0.1 uses ViceHook's `drawImage` overlay API, not an Omega-drawn
-menu. The mod submits its menu from a ViceHook script loop. ViceHook source says the pause menu holds scripts, a likely explanation for the sound without a visible menu; this still needs in-game confirmation. Do not
-alter saving or close the map automatically as a speculative fix. Inspect the
-ViceHook drawing/composition path, then check confirmation and Save & Exit from
-both gameplay and the pause map. No in-game validation has been performed.
 ## Pipelines compile for a long time after Warm-up · 22 December 2026
 
 Warm-up translated the shaders, but the game made its pipelines itself and
@@ -786,9 +770,7 @@ in the world when a pipeline is needed that was not known.
 
 ## Optional runner changes need gameplay checks
 
-In offline play, check SafeExit's close
-prompt and save flow with ViceHook available, and check the simulation
-option at low frame rates with the switch on and off.
+In offline play, check the simulation option at low frame rates with the switch on and off.
 
 [Unlock DE](https://github.com/kentos-1/Unlock-DE) targets specific runners,
 can replace their executable and DLLs, and has redistribution restrictions
