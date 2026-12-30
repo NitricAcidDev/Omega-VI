@@ -44,6 +44,19 @@ the same lock (`LARP_PSO_FIRST_BIND_LOCK=0` turns all of it off). Not proven: th
 out of the PC's ten-dump crash folder by another program's crashes. Binds inside Streamline's frame generation present
 are still not covered. Left to check: no recurrence over several sessions, and the frame time with the wider lock.
 
+## Thin light strips broken into dashes (30 December)
+
+Lit tubes in a club showed as jagged, broken lines (branch `rr-light-lines`, uncompiled). At 1280x720 such a line
+is one or two pixels wide. With raw reflections Ray Reconstruction gets no current colour bias mask at all (play log:
+`rr=true raw=true source=None`): the luminance fallback is left out so that lone bright reflection specks keep
+their history, and the title's own mask is not found. Without Raw the fallback marks such lines, and on the console
+the title's temporal upscaler has its own reactive mask, so both should show them whole; neither is checked in game.
+Fix: live switch `rr_light_lines` (F1 > Advanced, `OMEGA_RR_LIGHT_LINES=1`, off by default) gives Ray
+Reconstruction, with Raw on, a mask of thin bright lines only: bright along one direction and dark across it. Lone
+specks stay out. Cost: one 3x3 read in the guide pass that already runs, well under 0.1 ms. Risk: a line that is
+broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: build, the club
+with the switch both ways, and Raw off for comparison.
+
 ## Volumetric fog (30 December)
 
 Club haze looked flat and soft, with no light shafts (branch `volumetric-fog`, uncompiled). Cause found in the
