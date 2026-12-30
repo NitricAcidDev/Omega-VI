@@ -656,8 +656,10 @@ change-claw = Excavator claw
 change-claw-why = The claw is on left mouse again, not Space.
 change-x-prompts = Drop and clear prompts
 change-x-prompts-why = They are on X, not R: holding R there threw punches. R still reloads and punches.
-change-greet-taunt = Greet and taunt
-change-greet-taunt-why = Greet, praise and defuse are on R instead of the jump key. Taunt, scold and warn are on F. Rob stays on E.
+change-greet-taunt = Greet and defuse
+change-greet-taunt-why = Greet, praise and defuse are on R instead of the jump key. Rob stays on E.
+change-taunt = Taunt, scold and warn
+change-taunt-why = They are on N, not F: scolding an animal was on the same key as petting it.
 change-vehicle-duck = Duck in the seat
 change-vehicle-duck-why = This had no key. Hold X in a car to duck in your seat, as in GTA 5 on PC.
 
@@ -723,6 +725,8 @@ bind-rest = Rest
 bind-ladder-slide = Slide down ladder
 bind-release = Let go
 bind-pickup = Pick up
+# In the menu held open with Alt.
+bind-take-weapon = Take partner's weapon
 bind-trunk = Open trunk
 bind-minigame-quit = Leave keypad / minigame
 bind-sell = Sell
