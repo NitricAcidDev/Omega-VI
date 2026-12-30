@@ -2,7 +2,7 @@
 //! when the view changes, then copied using the native runner's overlay.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use super::Picture;
@@ -517,7 +517,81 @@ fn lobby_keys(input: &mut Input, keys: &[u8]) {
     }
 }
 
+/// A sound the menu asks for. The number is the place of its name in `menu-sounds.txt`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sound { Move = 1, Select, Back }
+
+/// The sound waiting for [`take_sound`], or zero.
+static SOUND: AtomicU8 = AtomicU8::new(0);
+
+pub fn take_sound() -> Option<Sound> {
+    match SOUND.swap(0, Ordering::Relaxed) {
+        1 => Some(Sound::Move),
+        2 => Some(Sound::Select),
+        3 => Some(Sound::Back),
+        _ => None,
+    }
+}
+
+/// What a sound can follow: where the menu is and what it asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Place {
+    page: Page,
+    selected: usize,
+    lobby: Option<LobbyCode>,
+    quit_until: Option<Instant>,
+}
+
+fn place() -> Place {
+    let input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
+    Place { page: input.page(), selected: input.selected, lobby: input.lobby, quit_until: input.quit_until }
+}
+
+/// The sound for one input poll. `chose`: it asked for something outside the menu or closed
+/// it. A deeper page sounds as a choice, the way home as going back.
+fn cue(before: Place, after: Place, chose: bool) -> Option<Sound> {
+    let home = |page| matches!(page, Page::Home);
+    if chose {
+        Some(Sound::Select)
+    } else if before.page != after.page {
+        let deeper = home(before.page) || matches!(after.page, Page::Lobby);
+        Some(if deeper { Sound::Select } else { Sound::Back })
+    } else if before.selected != after.selected || before.lobby != after.lobby {
+        Some(Sound::Move)
+    } else if after.quit_until.is_some() && before.quit_until != after.quit_until {
+        Some(Sound::Back)
+    } else {
+        None
+    }
+}
+
+#[test]
+fn menu_sounds_follow_what_changed() {
+    let at = |page, selected| Place { page, selected, lobby: None, quit_until: None };
+    let home = at(Page::Home, 0);
+    assert!(cue(home, home, false).is_none());
+    assert!(cue(home, at(Page::Home, 1), false) == Some(Sound::Move));
+    assert!(cue(home, at(Page::Single, 0), false) == Some(Sound::Select));
+    assert!(cue(at(Page::Single, 0), home, false) == Some(Sound::Back));
+    assert!(cue(at(Page::Kerosene, 0), at(Page::Lobby, 0), false) == Some(Sound::Select));
+    assert!(cue(at(Page::Lobby, 0), at(Page::Kerosene, 0), false) == Some(Sound::Back));
+    assert!(cue(home, home, true) == Some(Sound::Select));
+    let quitting = Place { quit_until: Some(Instant::now()), ..home };
+    assert!(cue(home, quitting, false) == Some(Sound::Back));
+    assert!(cue(quitting, home, false).is_none());
+}
+
 pub fn input(held: u8, device: Device, keys: &[u8]) -> Action {
+    let (before, was_open) = (place(), showing());
+    let action = act(held, device, keys);
+    let chose = !matches!(action, Action::None) || (was_open && !showing());
+    if let Some(sound) = cue(before, place(), chose) {
+        SOUND.store(sound as u8, Ordering::Relaxed);
+    }
+    action
+}
+
+fn act(held: u8, device: Device, keys: &[u8]) -> Action {
     let mut input = INPUT.lock().unwrap_or_else(|e| e.into_inner());
     if single_direct() && !super::super::pipeline::start_menu_held() {
         OPEN.store(false, Ordering::Release);

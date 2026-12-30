@@ -17,6 +17,7 @@ pub mod firstperson;
 mod host;
 pub mod live;
 pub mod mapmark;
+mod menu_sounds;
 mod mod_input;
 pub mod modules;
 pub mod mouselook;

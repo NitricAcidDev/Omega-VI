@@ -1,5 +1,14 @@
 # Omega VI current issues
 
+## Start menu sounds (30 December)
+
+The title plays them itself with its sound set script calls; Omega reads and ships no audio. Off
+unless `%LOCALAPPDATA%\Omega\menu-sounds.txt` exists (`record`, or four hashes: set, move,
+select, back). Branch `menu-sounds` is not compiled. Unknown: which set and sounds are menu ones,
+whether the title's update thread and audio are up behind the start menu, and whether the calls
+work without a script running. Needs the pad-emulation keyboard layer on (it owns the hook).
+Left: build, tests, policy check, record run, listen run, then the F1 menu.
+
 ## Crashes after hours of play, and on focus changes with frame generation (30 December)
 
 **Game heap full.** The two crashes after 5 h 10 min (29 December) and 6 h 13 min (30 December), both mid-mission, are the

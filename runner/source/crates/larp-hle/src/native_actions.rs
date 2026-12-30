@@ -854,6 +854,7 @@ pub fn install_for(blake3_hex: &str, base: usize) {
         }
     }
     BASE.store(base, Ordering::Release);
+    crate::menu_sounds::install(base);
     // SAFETY: prologue verified above; `INPUT_UPDATE` runs on the title's input-update thread.
     match unsafe { callhook::hook_entry(base + INPUT_UPDATE, &INPUT_UPDATE_PROLOGUE, input_update) } {
         Ok(()) => {
@@ -880,6 +881,7 @@ unsafe extern "C" fn input_update(_regs: *mut Regs) {
         return;
     }
     let _ = std::panic::catch_unwind(|| {
+        crate::menu_sounds::pump(base);
         let cfg = mnk::native_action_settings().unwrap_or_default();
         let frame = FRAME_COUNT.fetch_add(1, Ordering::Relaxed);
         let world = crate::vehicle::in_world();

@@ -1114,7 +1114,11 @@ fn menu_input(
         } else {
             start::Device::Xbox
         };
-        match start::input(actions, device, &raw_vks) {
+        let chosen = start::input(actions, device, &raw_vks);
+        if let Some(sound) = start::take_sound() {
+            crate::menu_sounds::request(sound as u8);
+        }
+        match chosen {
             start::Action::None => {}
             start::Action::Settings => { menu::input(menu::TOGGLE | held, true); }
             start::Action::GitHub => {
