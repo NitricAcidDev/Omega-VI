@@ -3563,6 +3563,9 @@ void comp_main()
                         uint _7773 = asuint(asfloat(heap_srv_raw_nu(_7682).Load<uint>(shifted(_7682, (min((2147483644u & _7764), 2147483584u) >> 2u) * 4 + 0))));
                         uint _7776 = _7773 >> 16u;
                         uint _7778 = asuint(asfloat(heap_srv_raw(_7553).Load<uint>(shifted(_7553, (min((_7484 + 16u), 2147483584u) >> 2u) * 4 + 0)))) << 5u;
+                        // Made here once for the read behind the branches: DXC joined that read's view with theirs, and the view it made of them had
+                        // lost its NonUniformResourceIndex.
+                        ByteAddressBuffer vertex_view = heap_srv_raw_nu(min(min((_7778 >> 5u), 606782u), 999999u));
                         uint _7779 = 1u & (_7764 >> 1u);
                         bool _7780 = 0u == _7596;
                         uint _7781 = (_7751 * _7581) + _7579;
@@ -4230,7 +4233,7 @@ void comp_main()
                         else
                         {
                             uint _8474 = min(min((_7778 >> 5u), 606782u), 999999u);
-                            uint _8481 = asuint(asfloat(heap_srv_raw_nu(_8474).Load<uint>(shifted(_8474, (min(_8471, 2147483584u) >> 2u) * 4 + 0))));
+                            uint _8481 = asuint(asfloat(vertex_view.Load<uint>(shifted(_8474, (min(_8471, 2147483584u) >> 2u) * 4 + 0))));
                             _8496 = asuint(mad(0.00195503421127796173095703125f, float(1023u & _8481), -1.0f));
                             _8497 = asuint(mad(0.00195503421127796173095703125f, float((_8481 >> 10u) & 1023u), -1.0f));
                             _8498 = asuint(mad(0.00195503421127796173095703125f, float((_8481 >> 20u) & 1023u), -1.0f));

@@ -16,7 +16,10 @@
 //   are not read, so the interface (.interface) is user data 4 (slot 0), 5 (slot 1) and 7 (group base);
 // - after X, the walk's pass count (which X counts as a hit when > 0xFFFE) is the candidate loop's count,
 //   which stops at the walk's cap (the include's stop);
-// - code that only fed what is gone is removed.
+// - code that only fed what is gone is removed;
+// - the group waits between the steps of a tile's sums in group memory (start values, atomics, reads, start values again, atomics,
+//   reads), where the translation has no barrier. Every lane comes there: what decides the way in is the same for the group, and the
+//   `return` on the way is never taken (its switch gets -1 or 0). The five places are Coroq's, there for waves of 16 lanes alone.
 // Departures from the console code: the include's (the t range, the stop counting candidates where the
 //   walk counts node visits, each lane's own instance
 //   fields, owner match and stride) and a heap slot past
@@ -7116,15 +7119,19 @@ void comp_main()
         _92[_22268] = 0u;
         uint _22271 = (_22238 + 16u) >> 2u;
         _92[_22271] = 0u;
+        GroupMemoryBarrierWithGroupSync();
         uint _22273;
         InterlockedMin(_92[_22263], (_22221 < _22187) ? _22221 : _22187, _22273);
         uint _22277 = (_22213 + 2096u) >> 2u;
         uint _22279;
         InterlockedMax(_92[_22277], (_22229 > _22187) ? _22229 : _22187, _22279);
+        GroupMemoryBarrierWithGroupSync();
         uint _22285 = _92[_22263];
         uint _22286 = _92[_22266];
+        GroupMemoryBarrierWithGroupSync();
         _92[_22263] = 4294967295u;
         _92[_22266] = 0u;
+        GroupMemoryBarrierWithGroupSync();
         uint _22287;
         InterlockedAdd(_92[_22268], uint((_22246 == 0.0f) ? 0.0f : _22247), _22287);
         uint _22292;
@@ -7133,6 +7140,7 @@ void comp_main()
         InterlockedMin(_92[_22263], (_22256 < _22179) ? _22256 : _22179, _22293);
         uint _22294;
         InterlockedMax(_92[_22277], (_22245 > _22179) ? _22245 : _22179, _22294);
+        GroupMemoryBarrierWithGroupSync();
         uint _22295 = _92[_22268];
         uint _22297 = _92[_22263];
         uint _22298 = _92[_22266];

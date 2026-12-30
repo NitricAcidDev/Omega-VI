@@ -16,7 +16,10 @@
 //   are not read, so the interface (.interface) is user data 4 (slot 0), 5 (slot 1) and 7 (group base);
 // - after X, the walk's pass count (which X counts as a hit when > 0xFFFE) is the candidate loop's count,
 //   which stops at the walk's cap (the include's stop);
-// - code that only fed what is gone is removed.
+// - code that only fed what is gone is removed;
+// - the group waits between the steps of a tile's sums in group memory (start values, atomics, reads, start values again, atomics,
+//   reads), where the translation has no barrier. Every lane comes there: what decides the way in is the same for the group, and the
+//   `return` on the way is never taken (its switch gets -1 or 0). The five places are Coroq's, there for waves of 16 lanes alone.
 // Departures from the console code: the include's (the t range, the stop counting candidates where the
 //   walk counts node visits, each lane's own instance
 //   fields, owner match and stride) and a heap slot past
@@ -5586,15 +5589,19 @@ void comp_main()
         _91[_19213] = 0u;
         uint _19216 = (_19183 + 8u) >> 2u;
         _91[_19216] = 0u;
+        GroupMemoryBarrierWithGroupSync();
         uint _19218;
         InterlockedMin(_91[_19208], (_19178 < _19167) ? _19178 : _19167, _19218);
         uint _19222 = (_19174 + 2072u) >> 2u;
         uint _19224;
         InterlockedMax(_91[_19222], (_19182 > _19167) ? _19182 : _19167, _19224);
+        GroupMemoryBarrierWithGroupSync();
         uint _19228 = _91[_19208];
         uint _19229 = _91[_19211];
+        GroupMemoryBarrierWithGroupSync();
         _91[_19208] = 4294967295u;
         _91[_19211] = 0u;
+        GroupMemoryBarrierWithGroupSync();
         uint _19232;
         InterlockedAdd(_91[_19213], uint((_19187 == 0.0f) ? 0.0f : _19188), _19232);
         uint _19237;
@@ -5603,6 +5610,7 @@ void comp_main()
         InterlockedMin(_91[_19208], (_19203 < _19164) ? _19203 : _19164, _19238);
         uint _19239;
         InterlockedMax(_91[_19222], (_19207 > _19164) ? _19207 : _19164, _19239);
+        GroupMemoryBarrierWithGroupSync();
         uint _19240 = _91[_19213];
         uint _19242 = _91[_19208];
         uint _19243 = _91[_19211];
