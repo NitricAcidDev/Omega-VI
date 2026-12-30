@@ -1876,6 +1876,32 @@ unsafe fn ui_layout(block: *mut u8, first: bool) {
     }
 }
 
+/// Live switch `console_volumetrics` (F1 > Advanced "Test: console_volumetrics",
+/// `OMEGA_CONSOLE_VOLUMETRICS`): volumetrics quality at max, the title's own Series X value, for
+/// this run, whatever the settings file holds. Off gives the file's value back. An older
+/// launcher's PS5 Pro preset wrote "high" or "medium" there, which flattens fog and light shafts
+/// (`docs/current-issues.md`, "Volumetric fog"). Off by default: it overrides a choice.
+static CONSOLE_VOLUMETRICS: larp_gpu::playtest::Trial =
+    larp_gpu::playtest::Trial::by_hand("console_volumetrics", "OMEGA_CONSOLE_VOLUMETRICS", false);
+/// The side last handed over: 0 none yet, 1 off, 2 on.
+static CONSOLE_VOLUMETRICS_SIDE: AtomicU8 = AtomicU8::new(0);
+
+/// Hands a flip of [`CONSOLE_VOLUMETRICS`] to the settings as a change for this run. Asked once a
+/// frame, at the update's condition, so the change is committed in the same frame.
+fn console_volumetrics() {
+    let on = CONSOLE_VOLUMETRICS.on();
+    let side = if on { 2 } else { 1 };
+    let was = CONSOLE_VOLUMETRICS_SIDE.swap(side, Ordering::AcqRel);
+    // Off at the start is the file's value already: nothing to hand over.
+    if was == side || (was == 0 && !on) {
+        return;
+    }
+    match set_for_this_run("volumetrics_quality", on.then_some("max")) {
+        Ok(()) => tracing::info!(on, "console volumetrics: volumetrics_quality {}", if on { "max" } else { "from the file" }),
+        Err(why) => tracing::warn!(on, why, "console volumetrics: volumetrics_quality not changed"),
+    }
+}
+
 /// At the entry of `frame_settings_mgr_update(manager)`, in a diagnostics
 /// build: counted.
 ///
@@ -1928,6 +1954,7 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
         // SAFETY: the caller's.
         unsafe { hdr_step(manager) };
     }
+    console_volumetrics();
     if !QUEUED.load(Ordering::Acquire) {
         return;
     }

@@ -104,6 +104,7 @@ internal sealed partial class Backend
             case "themeCurrent": return ReadGameTheme();
             case "ready":
                 InitializeDefaultSettings();
+                RepairProRows();
                 if (string.IsNullOrEmpty(updateText)) CheckForUpdates();
                 if (checks.Count == 0) _ = RunChecksAsync();
                 _ = RefreshAndApplyModUpdatesAsync();
