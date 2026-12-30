@@ -480,6 +480,7 @@ pub fn capacities(blake3_hex: &str, base: usize) {
         tracing::info!("hook: VI-Ultrawide owns the render pools and back-buffer budget");
         return;
     }
+    enlarge_game_heap(c, base);
     let enlarged = enlarge_render_pools(c, base);
     backbuffer_budget(c, base, enlarged, target.filter(|t| t.hosted));
 }
@@ -515,6 +516,46 @@ fn install_wc_demand(c: &larp_game::hooks::Capacities, base: usize) {
                 tracing::debug!("hook: write-combined heap reserved, committed as the title allocates from it");
             }
         }
+    }
+}
+
+/// Room added to the title's game heap by default, in MiB.
+const GAME_HEAP_EXTRA_MB: u64 = 512;
+
+/// The extra game heap asked for: `LARP_GAME_HEAP_EXTRA_MB` (0 keeps the
+/// console's size), else [`GAME_HEAP_EXTRA_MB`]; rounded down to 2 MiB pages
+/// and kept so the heap stays under 3 GiB.
+fn game_heap_extra(asked: Option<&str>, console: u64) -> u64 {
+    let mb = asked.and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(GAME_HEAP_EXTRA_MB);
+    let most = (3u64 << 30).saturating_sub(console);
+    ((mb << 20) & !((2 << 20) - 1)).min(most & !((2 << 20) - 1))
+}
+
+/// The game heap is fixed at start; the title breaks when it is full, which
+/// long sessions reach (the crash report's "Game Virtual" at 1,225.7 of
+/// 1,228.9 MB after 5 and 6 hours). The host has the memory: give it more.
+fn enlarge_game_heap(c: &larp_game::hooks::Capacities, base: usize) {
+    let asked = std::env::var("LARP_GAME_HEAP_EXTRA_MB").ok();
+    let mut done = 0;
+    for &(rva, size) in &c.game_heap {
+        let extra = game_heap_extra(asked.as_deref(), size);
+        if extra == 0 {
+            continue;
+        }
+        // SAFETY: the table is for this exact image (its hash), mapped at
+        // `base`; the patch compares the bytes first, and no title code runs yet.
+        match unsafe { larp_loader::patch(base + rva, &size.to_le_bytes(), &(size + extra).to_le_bytes()) } {
+            Ok(()) => done += 1,
+            Err(e) => tracing::warn!("hook: game heap size at title+{rva:#x} not patched: {e}"),
+        }
+    }
+    match game_heap_extra(asked.as_deref(), c.game_heap[1].1) {
+        0 => tracing::info!("game heap: the console's size (LARP_GAME_HEAP_EXTRA_MB=0)"),
+        extra => tracing::info!(
+            "game heap: {} MiB more in {done} of {} rows, against running out in long sessions (LARP_GAME_HEAP_EXTRA_MB=0 keeps the console's size)",
+            extra >> 20,
+            c.game_heap.len()
+        ),
     }
 }
 
@@ -4101,5 +4142,33 @@ mod letterbox_tests {
         code[at + 2..at + 4].copy_from_slice(&[0x57, 0xC2]);
         let found = letterbox_mismatch(|r, len| &code[r - start..r - start + len]);
         assert_eq!(found.map(|f| f.0), Some(LETTERBOX_SITE));
+    }
+}
+
+#[cfg(test)]
+mod game_heap_tests {
+    use super::game_heap_extra;
+
+    #[test]
+    fn the_game_heap_grows_by_default_and_a_zero_keeps_the_console_size() {
+        let console = 0x4940_0000;
+        assert_eq!(game_heap_extra(None, console), 512 << 20);
+        assert_eq!(game_heap_extra(Some("0"), console), 0);
+        assert_eq!(game_heap_extra(Some(" 257 "), console), 256 << 20);
+        assert_eq!(game_heap_extra(Some("junk"), console), 512 << 20);
+        // Never past 3 GiB in all.
+        assert_eq!(console + game_heap_extra(Some("100000"), console), 3 << 30);
+    }
+
+    #[test]
+    fn the_table_names_the_title_sizes_read_in_its_image() {
+        let c = larp_game::hooks::hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93")
+            .and_then(|h| h.capacities.as_ref())
+            .unwrap();
+        assert_eq!(c.game_heap, [(0x618_6258, 0x48A0_0000), (0x618_62A8, 0x4940_0000)]);
+        // The same rows as the write-combined heap, two entries earlier.
+        for (game, wc) in c.game_heap.iter().zip(c.wc_heap.iter()) {
+            assert_eq!(game.0 + 0x10, wc.0);
+        }
     }
 }

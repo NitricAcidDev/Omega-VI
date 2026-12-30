@@ -1,5 +1,24 @@
 # Omega VI current issues
 
+## Crashes after hours of play, and on focus changes with frame generation (30 December)
+
+**Game heap full.** The two crashes after 5 h 10 min (29 December) and 6 h 13 min (30 December), both mid-mission, are the
+title's own break (`0x4fac3c0` gets no memory, `0x2219620` stops on int3), not the driver or PC memory: its crash
+report says "Game Virtual" 1,225.7 of 1,228.9 MB, against 922 to 1,067 MB in eleven crashes within the first hour.
+The heap is fixed at start from a table (`0x6186250`, rows of 0x50 bytes, Series S then Series X; entry 0 is the game
+heap, 1,162 and 1,172 MiB). The runner now adds 512 MiB to both rows before the title runs
+(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). Left to check: whether the heap grows steadily (a leak that
+only takes longer to fill) or levels off; a per-minute log of its use would tell.
+
+**Driver access violation with frame generation.** `nvwgf2umx.dll+0xb1722c` on Streamline's pacing thread while
+presenting (24, 26, 27 and 29 December; flip metering was already off). On 29 December it came 3 s after six focus
+changes in 90 s, each of which turned DLSS-G off and on again without the settling that the ordinary off path does.
+Focus regained now keeps DLSS-G running and only restarts its history (`LARP_DLSSG_FOCUS_REARM=1` restores the
+re-arm), and every re-arm settles first. Left to check: no crash while another window takes focus during play.
+
+The fail-fast in `SetPipelineState` (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min) is the older
+driver fault and is not addressed here.
+
 ## Test build for 40 raw FPS and a console-level picture (29 December)
 
 On local branch `combined`. Its second version (V1291) was played for 90 minutes without a crash.

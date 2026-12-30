@@ -309,6 +309,13 @@ pub struct Capacities {
     /// draws on it; `xmem_allocator_alloc_or_break` breaks when no free
     /// range fits.
     pub wc_heap: [(usize, u64); 2],
+    /// The game heap's size (memtype 0, "Game Virtual" in the title's crash
+    /// report) in the same two rows, Series S then Series X: the u64 and its
+    /// value. `xmem_init_memtype_heaps` commits it once (64-bit, 2 MiB
+    /// pages) and the title's general allocator draws on it; after five to
+    /// six hours of play it is full and the next allocation breaks
+    /// (`0x4fac3c0` -> `0x2219620`, int3).
+    pub game_heap: [(usize, u64); 2],
     /// `g_mem_wc_heap_allocator`, that heap's allocator object: +48 the
     /// heap's size, +88 the bytes handed out (what its entry +0x60
     /// returns), +128 the largest allocation made.
@@ -1745,6 +1752,7 @@ const HOOKS: &[Hooks] = &[Hooks {
     subrender: Some(&crate::subrender::SUBRENDER),
     capacities: Some(Capacities {
         wc_heap: [(0x618_6268, 0x4FD0_0000), (0x618_62B8, 0x8970_0000)],
+        game_heap: [(0x618_6258, 0x48A0_0000), (0x618_62A8, 0x4940_0000)],
         wc_heap_allocator: 0x71C_2808,
         // Four pushes and the frame's allocation.
         wc_heap_alloc: Function {
