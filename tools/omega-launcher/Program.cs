@@ -287,6 +287,8 @@ internal sealed partial class Launcher : Form
         bool ViMpOn = false, bool RevivedMpOn = false,
         // The Kerosene Trailer Editor PR Test card's switch: off by default (experimental).
         bool TrailerTestOn = false, bool? KeroseneSandboxOn = true, bool CustomModsOn = false, bool ViseOn = false,
+        // Mods switched per mode (ModModes.cs): "<folder>/<file>" to both, story, sandbox or off.
+        Dictionary<string, string>? ModModes = null,
         // Extra arguments for the game, one per row of the Settings list.
         string[]? LaunchArgs = null,
         // Save backups (Web/Backend.SaveBackups.cs): copy changed saves before each start.

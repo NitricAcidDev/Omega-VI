@@ -652,6 +652,11 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .card > p + .row-actions, .card > .row-actions + .row-actions { margin-top: 12px; }
 .card > .card-head:has(+ [hidden]:last-child) { margin-bottom: 0; }
 #customModsToggle { margin-top: 8px; }
+#customModsList, #viseModsList { margin-top: 12px; }
+.mod-mode-row { display: flex; align-items: center; gap: 20px; padding: 8px 0; border-top: 1px solid var(--line); }
+.mod-mode-row.off { opacity: .55; }
+.mod-mode-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mod-mode { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .photo-path { margin-top: 12px; }
 .photos-grid { margin-top: 12px; }
 .runs-card { padding-bottom: 14px; }

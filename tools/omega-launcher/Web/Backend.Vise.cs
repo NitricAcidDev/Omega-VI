@@ -37,6 +37,7 @@ internal sealed partial class Backend
             pending = visePending,
             installed,
             on = settings.ViseOn,
+            mods = installed ? ModList(ViseMods) : null,
             version = installed ? ReadPinMarker(ViseVersionFile) : null,
             canChange = !visePending && !launchPending,
             text = visePending ? (installed ? "Changing VISE…" : "Downloading and installing VISE…")
@@ -112,6 +113,8 @@ internal sealed partial class Backend
         }
         finally
         {
+            // An update may have put back a file that is switched off.
+            TryApplyModSwitches();
             visePending = false;
             PushState();
         }

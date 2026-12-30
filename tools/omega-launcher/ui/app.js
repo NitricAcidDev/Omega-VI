@@ -1752,6 +1752,48 @@ function buildMods() {
   });
 }
 
+// Mods with a Story and a Sandbox switch each (Web/Backend.CustomMods.cs). Drawn again only
+// when something changed, and the switch in use keeps the keyboard focus.
+const modLists = {};
+function renderModList(at, status, mods, empty) {
+  const items = mods?.items ?? [];
+  const text = $(status);
+  text.textContent = mods?.error || (items.length ? "" : empty);
+  text.hidden = !text.textContent;
+  const key = JSON.stringify(items);
+  if (modLists[at] === key) return;
+  modLists[at] = key;
+  const list = $(at);
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.mod : null;
+  list.hidden = !items.length;
+  list.replaceChildren(...items.map(mod => {
+    const line = el("div", "mod-mode-row" + (mod.loads ? "" : " off"));
+    const name = el("div", "mod-mode-name");
+    name.append(el("strong", "", mod.name));
+    if (mod.note) name.append(el("div", "muted small", mod.note));
+    line.append(name);
+    for (const [mode, label] of [["story", "Story"], ["sandbox", "Sandbox"]]) {
+      const box = el("label", "mod-mode", label);
+      const input = el("input", "switch");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      input.setAttribute("aria-label", `Load ${mod.name} in ${label}`);
+      input.dataset.mod = mode + " " + mod.id;
+      input.checked = mod[mode];
+      input.disabled = !mod.loads;
+      input.onchange = () => {
+        // The answer decides what is shown, also when nothing changed.
+        delete modLists[at];
+        run("modMode", { id: mod.id, sandbox: mode === "sandbox", on: input.checked });
+      };
+      box.append(input);
+      line.append(box);
+    }
+    return line;
+  }));
+  if (focused) [...list.querySelectorAll("input")].find(input => input.dataset.mod === focused)?.focus();
+}
+
 // ---- System ----
 let lastChecks = "";
 function buildSystem() {
@@ -2135,17 +2177,7 @@ function renderState() {
 
   const customMods = s.customMods;
   $("#customModsCard").hidden = !customMods;
-  const modNames = customMods?.names ?? [];
-  const modStatus = $("#customModsStatus");
-  modStatus.textContent = customMods?.error || (modNames.length ? "" : "No custom mods found.");
-  modStatus.hidden = !modStatus.textContent;
-  const modList = $("#customModsList");
-  modList.hidden = !modNames.length;
-  modList.replaceChildren(...modNames.map(name => {
-    const item = document.createElement("li");
-    item.textContent = name;
-    return item;
-  }));
+  renderModList("#customModsList", "#customModsStatus", customMods, "No custom mods found.");
   const mp = s.viMp;
   $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
   if (mp) {
@@ -2205,6 +2237,7 @@ function renderState() {
   $("#viseRemove").hidden = !vs.installed;
   $("#viseRemove").disabled = !vs.canChange;
   $("#viseOpen").hidden = !vs.installed;
+  renderModList("#viseModsList", "#viseModsError", vs.mods, "");
 
   const ml = s.meritline || {};
   $("#meritlineText").textContent = ml.text || "";

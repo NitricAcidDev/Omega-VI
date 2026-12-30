@@ -1,5 +1,20 @@
 # Omega VI current issues
 
+## Story and Sandbox switches for single mods have not been used in the game yet (30 December)
+
+Each custom mod (`mod-data/custom` and loose files in `mods`) and each VISE plugin, script and
+VISE `mods` file has a Story and a Sandbox switch (`ModModes.cs`, `Web/Backend.CustomMods.cs`).
+Off renames the file to `<name>.off` before that mode starts. The real launcher was run on
+isolated storage with a stand-in for the runner: in Story and after the change to Sandbox, only
+the files switched on for that mode were there to load. **No game was started.** To check:
+
+- A mod off for Sandbox is missing there and back in Story, for a custom mod and a VISE plugin.
+- `ViceHook.dll` now stays on in a mode where a loaded custom mod is linked against it, also with
+  Kerosene off. Such a mod could not load without it.
+- ReVIvedMP loads the custom folder with Story's switches.
+- VISE's one-folder packages (`packages/<id>`) are not listed: Omega does not put that folder
+  beside the runner, so none load.
+
 ## Benchmark page (VIrage) has not flown in the game yet (28 December)
 
 The page was tested with a stand-in for the runner on isolated storage: the real

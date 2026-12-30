@@ -302,6 +302,90 @@ if (OperatingSystem.IsWindows())
     }
 }
 
+// One mod's Story and Sandbox switches: off means no file a loader would open is left for that mode.
+{
+    string root = Directory.CreateTempSubdirectory("omega-mod-modes-").FullName;
+    void Put(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
+    try
+    {
+        string folder = Path.Combine(root, "plugins");
+        var place = new ModModes.Place("custom", folder, [".asi", ".dll"], ["ViceHook.dll"]);
+        Check(ModModes.List(place, null).Count == 0, "A missing mods folder has no mods");
+        foreach (string name in new[] { "a.asi", "b.DLL", "handmade.asi.off", "notes.txt", "ViceHook.dll", ".disabled/aside.asi" })
+            Put(Path.Combine(folder, name), name);
+        string[] Loadable() => Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)!)
+            .Where(name => Path.GetExtension(name).ToLowerInvariant() is ".asi" or ".dll" && name != "ViceHook.dll").Order().ToArray();
+        ModModes.Mod Find(string name, IReadOnlyDictionary<string, string>? choices) => ModModes.List(place, choices).Single(mod => mod.Name == name);
+
+        Check(ModModes.List(place, null).Select(mod => $"{mod.Name} {mod.Story} {mod.Sandbox} {mod.Aside}").SequenceEqual(
+            ["a.asi True True False", "aside.asi False False True", "b.DLL True True False", "handmade.asi False False False"]),
+            "Without a choice a mod is on or off as its file is, in both modes");
+        ModModes.Apply(place, null, sandbox: false);
+        ModModes.Apply(place, new Dictionary<string, string> { ["custom/a.asi"] = "nonsense" }, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi", "b.DLL"]) && File.Exists(Path.Combine(folder, "handmade.asi.off")),
+            "Mods nobody switched are left as they are");
+
+        var choices = ModModes.With(null, Find("a.asi", null), sandbox: false, on: false);
+        choices = ModModes.With(choices, Find("b.DLL", choices), sandbox: true, on: false);
+        choices = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(System.Text.Json.JsonSerializer.Serialize(choices))!;
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(Loadable().SequenceEqual(["b.DLL"]), "Story starts without the mod switched off for Story");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi"]), "Sandbox starts without the mod switched off for Sandbox");
+        Check(Find("a.asi", choices) is { Story: false, Sandbox: true } && Find("b.DLL", choices) is { Story: true, Sandbox: false },
+            "The switches show the choice, whichever mode ran last");
+
+        // Switched on again while the game runs: nothing moves until the next start.
+        choices = ModModes.With(choices, Find("b.DLL", choices), sandbox: true, on: true);
+        Check(Find("b.DLL", choices) is { Story: true, Sandbox: true }, "Switching on is remembered before the file moves");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi", "b.DLL"]), "The next start loads it again");
+
+        choices = ModModes.With(choices, Find("handmade.asi", choices), sandbox: true, on: true);
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(!Loadable().Contains("handmade.asi"), "A mod turned on for Sandbox stays out of Story");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().Contains("handmade.asi"), "and loads in Sandbox");
+
+        // A new version dropped in over a switched-off mod.
+        ModModes.Apply(place, choices, sandbox: false);
+        Put(Path.Combine(folder, "a.asi"), "new");
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(!Loadable().Contains("a.asi") && File.ReadAllText(Path.Combine(folder, "a.asi.off")) == "new",
+            "A new copy of a switched-off mod stays off");
+
+        var aside = Find("aside.asi", choices);
+        ModModes.TakeBack(aside);
+        choices = ModModes.With(choices, aside, sandbox: false, on: true);
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(!Loadable().Contains("aside.asi") && Find("aside.asi", choices) is { Story: true, Sandbox: false, Aside: false },
+            "A plugin VISE set aside comes back for the chosen mode only");
+
+        if (OperatingSystem.IsWindows())
+        {
+            using var held = new FileStream(Path.Combine(folder, "b.DLL"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            var off = ModModes.With(choices, Find("b.DLL", choices), sandbox: false, on: false);
+            bool refused = false;
+            try { ModModes.Apply(place, off, sandbox: false); } catch (IOException) { refused = true; }
+            Check(refused, "A mod that cannot be switched off stops the start");
+        }
+
+        Put(Path.Combine(folder, "linked.asi"), "..vicehook.dll..");
+        Check(ModModes.NeedsViceHook(Find("linked.asi", null)) && !ModModes.NeedsViceHook(Find("b.DLL", null)),
+            "Only a mod linked against ViceHook asks for it");
+
+        // An update of VISE must not switch a plugin back on.
+        var spec = new ProxyLoaderSpec("Test", "proxy.dll", ["proxy.dll"], [], ["plugins"], [], []);
+        string bundle = Path.Combine(root, "bundle"), user = Path.Combine(root, "user");
+        Put(Path.Combine(bundle, "plugins", "menu.asi"), "two");
+        Put(Path.Combine(user, "plugins", "menu.asi.off"), "one");
+        ProxyLoader.Seed(spec, bundle, user);
+        Check(!File.Exists(Path.Combine(user, "plugins", "menu.asi")) &&
+            File.ReadAllText(Path.Combine(user, "plugins", "menu.asi.off")) == "two", "An updated plugin that is switched off stays off");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 // Mods install from the scripts inside the launcher, so they work without a checkout beside it.
 {
     var assembly = System.Reflection.Assembly.GetExecutingAssembly();

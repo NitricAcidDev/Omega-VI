@@ -172,6 +172,7 @@ internal sealed partial class Backend
             case "keroseneTrailerSet": await SetKeroseneTrailerAsync(Bool(args, "enabled")); return null;
             case "meritlineInstall": await ChangeMeritlineAsync(remove: false); return null;
             case "meritlineRemove": await ChangeMeritlineAsync(remove: true); return null;
+            case "modMode": return SetModMode(Str(args, "id"), Bool(args, "sandbox"), Bool(args, "on"));
             case "viseInstall": await ChangeViseAsync(remove: false); return null;
             case "viseRemove": await ChangeViseAsync(remove: true); return null;
             case "neuralPick": return NeuralPick();
