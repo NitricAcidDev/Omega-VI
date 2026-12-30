@@ -34,8 +34,8 @@ use super::layers;
 /// `OMEGA_WATER_MIRROR=1`. Without it every pixel of water has its own ray only: Ray Reconstruction
 /// makes a sharper picture of those (`rrraw_the_harbour_through_ray_reconstruction`), hardly less steady.
 pub(super) fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("OMEGA_WATER_MIRROR").is_ok_and(|v| v.trim() == "1"))
+    static ON: crate::playtest::Trial = crate::playtest::Trial::by_hand("water_mirror", "OMEGA_WATER_MIRROR", false);
+    ON.on()
 }
 
 /// Pixels to a texel of the mirror's picture, and how much more of the view it covers than the screen.
@@ -446,7 +446,9 @@ fn passes() -> Result<[&'static ComputePass; 5], &'static str> {
 }
 
 pub(super) fn prepare() -> Result<(), &'static str> {
-    if on() { passes().map(|_| ()) } else { Ok(()) }
+    // (It can be turned on while the game runs.)
+    on();
+    passes().map(|_| ())
 }
 
 /// What the passes over the picture are told, and read alike.
