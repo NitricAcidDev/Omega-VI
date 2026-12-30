@@ -981,6 +981,10 @@ pub(crate) fn report() {
         last_stage.len(),
         draws.join("; ")
     );
+    if REPORTS.fetch_add(1, Ordering::Relaxed) % EVERY_COMPUTE == EVERY_COMPUTE - 1 {
+        let kinds = all.iter().map(|(ms, _, _, name)| (name.as_str(), *ms));
+        tracing::info!("the card's time in every compute program (LARP_CARD_TIMES), ms a frame: {}", compute_programs(kinds));
+    }
     crate::framewaits::report(frames);
     crate::tablefill::report(frames);
     crate::descriptor::stage::ways::report(frames);
@@ -991,6 +995,21 @@ pub(crate) fn report() {
             stood.join("; ")
         );
     }
+}
+
+/// The heaviest forty leave out about half of a frame's work, in kinds each too light for them:
+/// some sixty programs trace rays. One report in this many, about one a minute, is followed by
+/// every compute program, so that a family of them can be summed by their names.
+const EVERY_COMPUTE: u64 = 12;
+static REPORTS: AtomicU64 = AtomicU64::new(0);
+
+/// The programs of `kinds` with a microsecond a frame or more, in the order given.
+fn compute_programs<'a>(kinds: impl Iterator<Item = (&'a str, f64)>) -> String {
+    kinds
+        .filter(|(_, ms)| *ms >= 0.001)
+        .filter_map(|(name, ms)| Some(format!("{} {ms:.3}", name.strip_prefix("compute ")?)))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// What the name of a graphics pipeline's work starts with ([`pipeline`];
@@ -1051,6 +1070,12 @@ fn append_program(text: &mut String, names: &ProgramNames, stage: &str, hash: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_compute_program_is_told_and_nothing_else() {
+        let kinds = [("between lists", 7.0), ("compute 4031c6c05fa7ec48", 0.2514), ("layer: uploads", 0.2), ("compute 01", 0.0004)];
+        assert_eq!(super::compute_programs(kinds.into_iter()), "4031c6c05fa7ec48 0.251");
+    }
 
     #[test]
     fn times_matches_the_once_lock_with_or_without_the_cache() {
