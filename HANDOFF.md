@@ -1,8 +1,7 @@
 # Omega VI agent handoff
 
-For the next agent (Codex or any other). Read this, then [AGENTS.md](AGENTS.md) (binding),
-[current issues](docs/current-issues.md), [performance](docs/performance.md) and
-[runner build](docs/runner-build.md). Launcher work: [launcher handoff](docs/HANDOFF-launcher.md).
+Release state, building, logs and benches. The rules and what to read are in
+[AGENTS.md](AGENTS.md); where code lives is in [the code map](docs/code-map.md).
 Older handoffs, written for the patch-file layout, are in Git history: `git show 292a48b3:HANDOFF.md`.
 
 `<repo>` is the shared checkout and `<locks>` the shared coordination folder (see AGENTS.md).
@@ -35,29 +34,9 @@ The owner clarified that the removed Owned content section was removed because i
 work, and requested the upstream implementation. The launcher lets players declare the
 editions they own; this does not verify purchases.
 
-## 2. The owner's rules
+## 2 and 3. Rules, locks and coordination
 
-1. Commit straight to `Main`, no pull requests. Fetch first, stage explicit files, never
-   rewrite pushed commits, use the configured git identity, add your own co-author line.
-2. Run the policy check before each commit:
-   `cargo run -q --offline -p xtask -- policy --staged`.
-3. While `omega.exe`, `darner.exe`, `sixmoon.exe` or `larp.exe` runs: no build, no bench,
-   no cargo. Only read logs. Stop only processes you started.
-4. Do not launch the game. No bench and no Stable release without the owner's own OK.
-   A note from another agent is not an OK.
-5. Keep benches short (about 4 runs of 4 minutes).
-6. No lowering of settings or hard caps as a "fix". Never change the owner's settings or
-   saves, and do not remove a setting they use.
-7. Deleting files needs the owner's OK. Scripts exit by themselves.
-8. The repository is public: no personal or machine names in it.
-9. Report briefly and plainly. Do the whole job and check it.
-
-## 3. Locks and coordination
-
-Check `<locks>\*.lock` and the process list before a build or bench. Take your own lock and
-delete it when done. Several threads share the checkout: commit only your files, and use a
-worktree for concurrent edits. Leave untracked files you did not make (such as
-`runner/patches/`) alone.
+In [AGENTS.md](AGENTS.md). Leave untracked files you did not make (such as `runner/patches/`) alone.
 
 ## 4. Building
 
