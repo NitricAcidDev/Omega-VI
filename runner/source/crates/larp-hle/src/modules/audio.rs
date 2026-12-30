@@ -28,6 +28,8 @@ use super::xasync::E_INVALIDARG;
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleModule, hle_export};
 
+pub(crate) mod health;
+
 /// With this module's trace log (diagnostics builds): logs once a second
 /// what a `Sleep(1)` takes in this process (the title's millisecond waits
 /// get the same).
@@ -536,6 +538,8 @@ struct Voice {
     ended: bool,
     /// First observation of both inputs empty, while keeping the decoder warm.
     dry_since: Option<Instant>,
+    /// When the inputs ran out, until the title fills one again ([`health`]).
+    out_since: Option<Instant>,
     trace: Trace,
 }
 
@@ -553,6 +557,7 @@ impl Voice {
             skip,
             ended: false,
             dry_since: None,
+            out_since: None,
             trace: Trace {
                 since: Instant::now(),
                 produced: 0,
@@ -844,6 +849,7 @@ impl Xma {
         *lock(&slot.ring) = Taken::default();
         self.active_mask[index as usize / 64].fetch_or(1 << (index % 64), Ordering::Release);
         drop(voice);
+        health::xma_started();
         #[cfg(feature = "diagnostics")]
         count::ENABLES.fetch_add(1, Ordering::Relaxed);
         wake(index);
@@ -928,6 +934,17 @@ impl Xma {
         taken.blocks += blocks as usize;
         taken.takes += 1;
         taken.partial_takes += u32::from(blocks < size);
+        // Still empty after the refill above, with input left to decode.
+        let word = context.get(0);
+        let ring_blocks = (word >> 22) & 31;
+        if blocks > 0
+            && ring_blocks != 0
+            && (word >> 20) & 3 != 0
+            && context.field(1, 31, 1) != 0
+            && (word >> 27) % ring_blocks == read
+        {
+            health::xma_decoder_late();
+        }
         #[cfg(feature = "diagnostics")]
         count::record_read(context, blocks, read);
         drop(taken);
@@ -1152,6 +1169,9 @@ fn input_ready(context: Context, voice: &mut Voice, tuning: &Tuning, valid: u32)
         if voice.ended && !tuning.refill {
             return false;
         }
+        if let Some(out) = voice.out_since.take() {
+            health::xma_data_late(out.elapsed());
+        }
         if voice.dry_since.take().is_some() || voice.ended {
             voice.ended = false;
             voice.trace.ended_ms = None;
@@ -1165,6 +1185,7 @@ fn input_ready(context: Context, voice: &mut Voice, tuning: &Tuning, valid: u32)
     if voice.ended {
         return false;
     }
+    voice.out_since.get_or_insert_with(Instant::now);
     if !tuning.hold.is_zero() {
         let since = *voice.dry_since.get_or_insert_with(|| {
             mark_input_invalid(context);
@@ -1232,6 +1253,7 @@ fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
     voice.trace.frames += 1;
     if let Err(e) = decoder.decode(&voice.encoded, frame.bits, pcm) {
         voice.trace.bad_frames += 1;
+        health::xma_bad_frame();
         if voice.trace.bad_frames <= 2 {
             tracing::debug!(
                 at,

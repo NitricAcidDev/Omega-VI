@@ -29,6 +29,16 @@ pub(super) fn first() -> bool {
     *ON.get_or_init(|| on(std::env::var("OMEGA_SOUND_FIRST").ok().as_deref()))
 }
 
+/// The least priority of a worker while it reads a sound. With every core busy, a helper below
+/// normal, or a primary among the frame's threads, can stand still for longer than the read takes.
+pub(super) fn priority(worker: i32) -> i32 {
+    if first() { lifted(worker) } else { worker }
+}
+
+fn lifted(worker: i32) -> i32 {
+    worker.max(windows_sys::Win32::System::Threading::THREAD_PRIORITY_ABOVE_NORMAL)
+}
+
 #[derive(Default)]
 struct Waits {
     since: Option<Instant>,
@@ -101,6 +111,11 @@ mod tests {
     fn sound_goes_first_unless_told() {
         assert!(on(None) && on(Some("1")) && on(Some("")));
         assert!(!on(Some(" 0 ")));
+    }
+
+    #[test]
+    fn a_sound_read_is_lifted_and_never_lowered() {
+        assert_eq!([lifted(-1), lifted(0), lifted(1), lifted(2)], [1, 1, 1, 2]);
     }
 
     #[test]
