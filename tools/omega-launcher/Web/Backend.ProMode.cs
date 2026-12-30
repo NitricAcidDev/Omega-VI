@@ -68,6 +68,27 @@ internal sealed partial class Backend
             qualityPresetsChanged = true };
     }
 
+    /// An earlier launcher's PS5 Pro wrote volumetrics and water quality below the game's own
+    /// Series X value (ProPreset.Earlier). While PS5 Pro is chosen, such a row goes back to the
+    /// game's value at the launcher's start, so the player need not pick the preset again. A row
+    /// with any other value was the player's and stays.
+    private void RepairProRows()
+    {
+        if (!ProActive || launchPending || installingRunner || RunnerIsRunning()) return;
+        try
+        {
+            var catalog = PreviewCatalog(PreviewRunnerExe());
+            var repair = catalog.Where(row => ProPreset.Detail.TryGetValue(row.Key, out var pro) && pro.Length == 0 &&
+                    ProPreset.Earlier.Contains((row.Key, row.Value)))
+                .ToDictionary(row => row.Key, _ => "", StringComparer.Ordinal);
+            if (repair.Count != 0) ApplySavedGraphics(catalog, repair, []);
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("PS5 Pro rows not repaired: {0}", error.Message);
+        }
+    }
+
     /// Whether the card can run Raw reflections. An unknown card counts as one that cannot.
     private static bool RtxCard() => VideoCard().Rtx;
 

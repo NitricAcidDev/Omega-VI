@@ -44,6 +44,20 @@ the same lock (`LARP_PSO_FIRST_BIND_LOCK=0` turns all of it off). Not proven: th
 out of the PC's ten-dump crash folder by another program's crashes. Binds inside Streamline's frame generation present
 are still not covered. Left to check: no recurrence over several sessions, and the frame time with the wider lock.
 
+## Volumetric fog (30 December)
+
+Club haze looked flat and soft, with no light shafts (branch `volumetric-fog`, uncompiled). Cause found in the
+owner's settings, not in the shaders: `volumetrics_quality = high` (2), where the title uses 4 (max) on Series X.
+An earlier launcher's PS5 Pro preset wrote it, and choosing PS5 Pro again while it is chosen kept it. The other two
+rows are at or above the console (`volumetrics_lighting_quality` medium as on Series X, the unclamped ray march on,
+which the console has off). The fog volumes follow the render size: 1280x720 under DLSS Quality at a 1080 output.
+The runner replaces the local-light march (`6697dff15287e544`, `6f225b641c5b0708`) and the fog proxy
+(`c3f65a5eb6b8cbb3`) with upstream ports; nothing in them lowers the quality. Fix: the launcher puts the rows PS5 Pro
+used to lower back to the title's value at its start, and the live switch `console_volumetrics` (F1 > Advanced,
+`OMEGA_CONSOLE_VOLUMETRICS=1`) forces max for a run to compare. Cost not measured: the title's own passes were each
+under ~1.8 ms, so expect well under 1 ms. The thin bright LED strips that look broken are a separate matter (thin
+emissive lines at 720p through Ray Reconstruction), not touched here. Left to check: build, the club side by side.
+
 ## Test build for 40 raw FPS and a console-level picture (29 December)
 
 On local branch `combined`. Its second version (V1291) was played for 90 minutes without a crash.
