@@ -734,12 +734,8 @@ fn surface_capture_frame(boot: Option<BootFrame>, lookup: Lookup<'_>) -> Option<
 /// is read by itself alone and by the title's own filters, and its list of tiles by the spatial
 /// one, none of which run with them. `OMEGA_RAW_SKIP_RESOLVE=0` runs it all the same.
 fn skips_resolve() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = !std::env::var("OMEGA_RAW_SKIP_RESOLVE").is_ok_and(|value| value.trim() == "0");
-        tracing::info!(on, "raw reflections: the title's resolve is left out where they write over it (OMEGA_RAW_SKIP_RESOLVE)");
-        on
-    })
+    static ON: crate::playtest::Trial = crate::playtest::Trial::by_hand("raw_skip_resolve", "OMEGA_RAW_SKIP_RESOLVE", true);
+    ON.on()
 }
 
 /// Whether the raw passes of a dispatch of `program` go ahead of it, in its place.
