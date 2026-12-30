@@ -234,6 +234,8 @@ const RUNTIME_ONLY: &[&str] = &[
     // Three switches in a table of the title's (`apps/larp`, `gi_ultra`); no shader changes.
     "LARP_FULL_REFLECTIONS",
     "LARP_SHADOW_SLABS", "LARP_COPY_SLAB", "LARP_DEFER_LISTS", "LARP_ALLOCATOR_RESETS",
+    // The title's game heap size and when frame generation is re-armed; no shader changes.
+    "LARP_GAME_HEAP_EXTRA_MB", "LARP_DLSSG_FOCUS_REARM",
     // How many host lists take the same title recordings, in the same order.
     "LARP_CARRIERS", "LARP_CARRIER_SMALL_WORDS", "LARP_CARRIER_MAX_WORDS", "LARP_CARRIER_MAX_SEGMENTS",
     "LARP_CARRIER_RUN_WORDS",

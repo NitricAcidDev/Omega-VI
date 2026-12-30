@@ -1523,6 +1523,17 @@ enum DlssWindow {
     Regained,
 }
 
+/// Whether DLSS-G is turned off and on again when the window gets focus
+/// back (`LARP_DLSSG_FOCUS_REARM=1`; off by default).
+fn rearm_on_focus() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| rearm_on_focus_from(std::env::var("LARP_DLSSG_FOCUS_REARM").ok().as_deref()))
+}
+
+fn rearm_on_focus_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
 fn dlss_window(was_focused: &AtomicBool, minimized: bool, focused: bool) -> DlssWindow {
     if minimized || !focused {
         was_focused.store(false, Relaxed);
@@ -2943,6 +2954,9 @@ fn streamline_frame(
     let continuous = continuous_interval(&SKIP_PREVIOUS, reset);
     let rearm = |requested, grace| {
         pause_streamline();
+        // As before any off call: nothing of ours that Streamline may still
+        // present runs on when the off call frees its resources.
+        crate::host::settle_for_sync();
         SKIP_PREVIOUS.store(true, Relaxed);
         let result = crate::streamline::dlssg_rearm(requested);
         if let Some(actual) = result {
@@ -2955,7 +2969,17 @@ fn streamline_frame(
         REARM_GRACE.store(if result.is_some() { grace } else { 0 }, Relaxed);
         result
     };
-    let active_count = if focus_regained {
+    if focus_regained && !rearm_on_focus() {
+        // DLSS-G kept running in the background: only the history starts
+        // anew (`earlier` above). Turning it off and on again here let the
+        // driver present a frame of what the off call freed (an access
+        // violation in nvwgf2umx.dll on Streamline's pacing thread,
+        // seconds after quick focus changes). The stuck check below still
+        // re-arms if it shows one frame per present.
+        WAS_FOCUSED.store(true, Relaxed);
+        tracing::debug!("DLSS frame generation: window focus regained; kept running (LARP_DLSSG_FOCUS_REARM=1 re-arms)");
+    }
+    let active_count = if focus_regained && rearm_on_focus() {
         // A skipped frame cannot re-arm DLSS-G. Consume the transition only
         // once tagging succeeded and we can actually issue the Off call.
         WAS_FOCUSED.store(true, Relaxed);
@@ -3573,6 +3597,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn focus_rearm_is_off_unless_asked() {
+        assert!(!super::rearm_on_focus_from(None));
+        assert!(!super::rearm_on_focus_from(Some("0")));
+        assert!(super::rearm_on_focus_from(Some(" 1 ")));
     }
 
     #[test]
