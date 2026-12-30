@@ -14,6 +14,8 @@ What came after it has **not been seen in game**. Most parts have a switch.
 | PS5 Pro preset | No longer lowers volumetrics and water quality below the title's own value | Pick another preset and then PS5 Pro again to get the new values | Rows in the menu |
 | Frame generation and VSync | Fewer generated frames when VSync would otherwise hold the raw rate down | Runs. No raw FPS gain measured on its own | `OMEGA_FG_REFRESH=0` |
 | Present on its own queue | The card can work on the next frame while frame generation holds the present | 0.9 ± 0.3 ms a frame less after four rounds, not settled. Off unless a play test runs it | `OMEGA_PRESENT_QUEUE=0`, `OMEGA_PRESENT_OVERLAP=1` |
+| Automatic resolution | Lowers the upscaler's render size a step at a time while the card cannot hold a raw FPS target, only at camera cuts, maps, menus and loading screens | Not seen in game. Off by default | Automatic resolution in F1 and the launcher |
+| The title's resolve of solid reflections | Left out while Raw writes over all of it | Not seen in game. A guess of 0.1 to 0.2 ms a frame | `OMEGA_RAW_SKIP_RESOLVE=0`, "Test: raw_skip_resolve" |
 | Gyro aiming | Turning a pad with motion sensors turns the view while aiming | Unit tests only, no real pad tried. Off by default. That the phone in hand is recognised is a guess | `OMEGA_GYRO=0`, `OMEGA_GYRO_PHONE=0` |
 
 **Play tests.** A switch can be measured while the game is simply played: `larp_gpu::playtest`
@@ -38,13 +40,14 @@ Still open:
 - **Textures wait in the layer's own read queue.** In bursts (a fast drive, a turn into a new
   street) a texture waits 0.1 s in the middle and up to 0.4 s, while its read and unpacking take
   almost nothing. `texture arrival` lines show it.
-- **Water still flickers and looks fuzzy with raw reflections.** Raw turns off the title's own
-  filter. Ray Reconstruction was also told the sky's distance for every water ray; that is right now
-  (`OMEGA_WATER_HIT=0` for the old way), but it made no visible difference in the offline harbour test.
-  Keeping the rays in a mirror picture over frames (`OMEGA_WATER_MIRROR=1`, off) lost there: blurrier than
-  the single rays, 8 % less flashing with a still camera and 23 % more with a moving one. The test,
-  `rrraw_the_harbour_through_ray_reconstruction`, does not show the flicker of the game, so the cause is
-  still open. Next: compare the guides the title gives (its water normals have a random part).
+- **Water flickers and looks fuzzy with raw reflections: likely cause found, not judged in game.** The
+  title traces one ray a pixel of water in a random direction, so a small lamp is met by a few rays,
+  others in every frame. Its own filter (`CS_TemporalResolveWater`) makes up for that: bright rays count
+  less, and half of what is shown is the frame before. Raw cuts that past and showed the one ray at full
+  light. `rrraw/calm.rs` now does the title's filter for water alone, with a past of its own
+  (`OMEGA_WATER_CALM=0`, or "Test: water_calm" in F1). The play log counts it: `water evened out so far`.
+  Keeping the rays in a mirror picture (`OMEGA_WATER_MIRROR`) lost in the offline harbour test and is gone.
+  Still different from Raw off: Ray Reconstruction gets no motion of what is mirrored.
 - **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
   frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.
