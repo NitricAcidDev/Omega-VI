@@ -1055,6 +1055,16 @@ pub(crate) unsafe fn set_pipeline(list: &ID3D12GraphicsCommandList, pso: &ID3D12
     under_bind_lock(bind_lock(), || unsafe { list.SetPipelineState(pso) });
 }
 
+/// Runs `record` under the bind lock: a call into NVIDIA's DLSS, Ray
+/// Reconstruction or frame warp, which bind pipelines of their own on the
+/// list it is given. Without it those binds met title-list binds inside the
+/// driver, the overlap the lock is there to stop (the fast-fail in
+/// `SetPipelineState` came back with every layer bind locked). Nothing in
+/// `record` may bind through the layer.
+pub(crate) fn with_bind_lock<R>(record: impl FnOnce() -> R) -> R {
+    under_bind_lock(bind_lock(), record)
+}
+
 /// Runs `bind` under the one bind lock if `mode` locks every bind.
 fn under_bind_lock<R>(mode: BindLock, bind: impl FnOnce() -> R) -> R {
     // As in `run_locked`: a poisoned lock guards nothing broken.

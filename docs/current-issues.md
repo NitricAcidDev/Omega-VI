@@ -16,8 +16,12 @@ changes in 90 s, each of which turned DLSS-G off and on again without the settli
 Focus regained now keeps DLSS-G running and only restarts its history (`LARP_DLSSG_FOCUS_REARM=1` restores the
 re-arm), and every re-arm settles first. Left to check: no crash while another window takes focus during play.
 
-The fail-fast in `SetPipelineState` (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min) is the older
-driver fault and is not addressed here.
+**Fail-fast in `SetPipelineState`** (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min; 8 to 24 December
+before). Every layer bind already takes one lock, so the binds left that can meet a title-list bind in the driver are
+the ones NVIDIA's DLSS, Ray Reconstruction and frame warp record into our lists. Their evaluate calls now run under
+the same lock (`LARP_PSO_FIRST_BIND_LOCK=0` turns all of it off). Not proven: the 30 December dump was gone, pushed
+out of the PC's ten-dump crash folder by another program's crashes. Binds inside Streamline's frame generation present
+are still not covered. Left to check: no recurrence over several sessions, and the frame time with the wider lock.
 
 ## Test build for 40 raw FPS and a console-level picture (29 December)
 

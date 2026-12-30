@@ -849,6 +849,7 @@ internal sealed partial class Backend
                 stderr?.Flush();
                 if (stderr is not null)
                     await RecordSessionAsync(session, Path.Combine(StateDir, "game-stderr.log"), exitCode);
+                CrashDumpKeeper.KeepAfter(exitCode, StateDir);
                 if (noteGpuCrash)
                     GpuCrashDetails.After(StateDir, exitCode, stderr is null ? null : Path.Combine(StateDir, "game-stderr.log"));
                 if (restartRequest is not null) File.Delete(restartRequest + ".ready");
