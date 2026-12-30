@@ -41,6 +41,7 @@ mod notice;
 mod scratch;
 pub mod score;
 mod shield;
+mod sound;
 mod stats;
 mod store;
 
@@ -165,7 +166,7 @@ extern "system" fn open_file(_: Factory, path: *const u16, iid: *const Guid, out
     // SAFETY: a handle we just opened and nobody else owns.
     let file = unsafe { std::fs::File::from_raw_handle(handle) };
     let id = store::FileId::of(&name, &file);
-    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File::new(file, id));
+    let file = Instance::create(Object::new("dstorage file", &FILE_VTABLE), File { sound: sound::archive(&name), ..File::new(file, id) });
     put(out, file)
 }
 
@@ -311,6 +312,8 @@ struct File {
     #[cfg(test)]
     readers: Mutex<Vec<std::fs::File>>,
     no_readers: AtomicBool,
+    /// The title's sound archive ([`sound`]).
+    sound: bool,
     /// What the decoded-result store knows it by (`None`: its size and
     /// time could not be read; nothing of it is stored).
     id: Option<store::FileId>,
@@ -327,6 +330,7 @@ impl File {
             #[cfg(test)]
             readers: Mutex::new(Vec::new()),
             no_readers: AtomicBool::new(false),
+            sound: false,
             id,
         }
     }
@@ -668,6 +672,9 @@ struct Lanes {
     busy_primaries: usize,
     /// No backlog probes when no burst worker started.
     burst_threshold: Option<usize>,
+    /// Whether a waiting read of the sound archive goes before the others, and how many in a row did.
+    sound_first: bool,
+    sounds_in_a_row: u8,
     /// Small requests a worker may take at once from a deep backlog ([`Lanes::take_more`]); 0: one
     /// at a time.
     together: usize,
@@ -862,6 +869,8 @@ fn scheduler() -> Option<&'static Scheduler> {
                 primary_workers: 0,
                 busy_primaries: 0,
                 burst_threshold: None,
+                sound_first: sound::first(),
+                sounds_in_a_row: 0,
                 together: together(std::env::var("OMEGA_STREAM_TOGETHER").ok().as_deref()),
                 finished_waiters: 0,
             }),
@@ -1193,8 +1202,12 @@ fn work(scheduler: &'static Scheduler, role: Role, reader: usize, guard: bool) {
             current = base;
             shield::raise()
         });
+        let began = job.request.sound.then(Instant::now);
         let result = execute(&job.request, job.into.as_ref());
         let decoded = Instant::now();
+        if let Some(began) = began {
+            sound::landed(began - job.submitted, decoded - began, job.request.source_size, result.is_ok());
+        }
         let timing = read.map(|r| (r, decoded));
         // Larger hosts keep their existing boosts. On shared cores protect
         // only an actual promotion. Track failed OS changes for the retry
@@ -1378,7 +1391,9 @@ impl Lanes {
         let mut waiting = 0;
         self.lanes.values().any(|lane| {
             waiting += lane.reads.len();
-            waiting >= threshold || (busy && lane.class >= 2 && !lane.reads.is_empty())
+            waiting >= threshold
+                || (busy
+                    && lane.reads.front().is_some_and(|(_, read, ..)| lane.class >= 2 || self.sound_first && read.sound))
         })
     }
 
@@ -1404,6 +1419,19 @@ impl Lanes {
             Some((status.first_poll()?, *seq, id))
         }).min()?;
         Some(id)
+    }
+
+    /// The queue whose next read is the sound that has waited longest. Only a queue's front counts:
+    /// what stands before a sound in its own queue is done first, as the title asked.
+    fn waiting_sound(&self, fits: impl Fn(u64) -> bool) -> Option<u64> {
+        self.lanes
+            .iter()
+            .filter_map(|(&id, lane)| {
+                let (seq, request, ..) = lane.reads.front()?;
+                (request.sound && fits(staging_bytes(request))).then_some((*seq, id))
+            })
+            .min()
+            .map(|(_, id)| id)
     }
 
     /// Starts the next read of the class with the least virtual time, from
@@ -1439,7 +1467,16 @@ impl Lanes {
             })
             .min_by_key(|&(k, ..)| k)?;
 
-        let ordinary = if fits(bytes) {
+        // A sound that waits is silent. It takes a turn of its own, so the order and the clocks of
+        // the others stay as they are.
+        let sound = (self.sound_first && can_bypass && self.sounds_in_a_row < sound::MOST_IN_A_ROW)
+            .then(|| self.waiting_sound(fits))
+            .flatten();
+        self.sounds_in_a_row = if sound.is_some() { self.sounds_in_a_row + 1 } else { 0 };
+
+        let ordinary = if let Some(id) = sound {
+            id
+        } else if fits(bytes) {
             winner
         } else {
             let next = if can_bypass {
@@ -1480,7 +1517,7 @@ impl Lanes {
         // at the winner's virtual time, even during an override.
         let mut id = ordinary;
         let mut arrival_floor = None;
-        if self.barrier_prio {
+        if self.barrier_prio && sound.is_none() {
             if can_bypass && ordinary == winner && self.barrier_overrides < MAX_BARRIER_OVERRIDES
                 && self.lanes[&ordinary].class == 3
                 && let Some(candidate) = self.polled_realtime(ordinary, fits)
@@ -1505,9 +1542,11 @@ impl Lanes {
         lane.running.insert(seq, request.address_destination());
         self.staged += staging;
         let size = u64::from(request.destination_size.max(request.source_size)).max(1);
-        self.now = self.clock[class];
+        if sound.is_none() {
+            self.now = self.clock[class];
+            self.lane_now[class] = arrival_floor.unwrap_or(lane.clock);
+        }
         self.clock[class] += size * COST[class];
-        self.lane_now[class] = arrival_floor.unwrap_or(lane.clock);
         lane.clock += size;
         // No other lane can change under the scheduler lock. The queue
         // depth before this pop is exactly one above the published depth.
@@ -1846,14 +1885,19 @@ impl Request {
 /// request is still queued or running (larp #5461).
 struct QueuedRequest {
     request: Request,
+    /// Reads the title's sound archive.
+    sound: bool,
 }
 
 impl QueuedRequest {
     fn new(request: Request) -> Self {
+        let mut sound = false;
         if let Some(file) = request.file_source() {
             add_ref_instance(file);
+            // SAFETY: a file object of ours, which the reference just taken keeps.
+            sound = unsafe { &*file }.state.sound;
         }
-        Self { request }
+        Self { request, sound }
     }
 
     /// Releases the held file reference early (outside the scheduler lock and
@@ -2931,6 +2975,8 @@ mod queue_tests {
             primary_workers: 2,
             busy_primaries: 0,
             burst_threshold: burst_threshold(2, 2, 12, false),
+            sound_first: false,
+            sounds_in_a_row: 0,
             together: 0,
             finished_waiters: 0,
         }
@@ -4814,6 +4860,61 @@ mod queue_tests {
         let deep = lanes.start_as(Role::Deep, false, &work).unwrap();
         assert_eq!((deep.burst, lanes.busy_primaries), (true, 0));
         lanes.finish(&deep, Ok(()));
+    }
+
+    fn push_sound(lanes: &mut Lanes, id: u64) {
+        let mut request = QueuedRequest::new(test_req(4096, 0));
+        request.sound = true;
+        lanes.lanes[&id].unsubmitted.lock().unwrap().push(Command::Read(request, None));
+        lanes.submit(id);
+    }
+
+    #[test]
+    fn a_waiting_sound_goes_first_and_leaves_the_order_of_the_rest() {
+        let order = |sound_first| {
+            let mut lanes = test_lanes(STAGING);
+            lanes.sound_first = sound_first;
+            lanes.lanes.insert(1, Lane::new(2, 512));
+            lanes.lanes.insert(2, Lane::new(-1, 512));
+            push_small(&mut lanes, 1, 3);
+            push_sound(&mut lanes, 2);
+            let mut taken = Vec::new();
+            while let Some(job) = lanes.start() {
+                taken.push((job.lane, job.seq));
+                lanes.finish(&job, Ok(()));
+            }
+            taken
+        };
+        assert_eq!(order(false), [(1, 0), (1, 1), (1, 2), (2, 3)]);
+        assert_eq!(order(true), [(2, 3), (1, 0), (1, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn sounds_let_another_read_through_and_wake_a_helper() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.sound_first = true;
+        lanes.lanes.insert(1, Lane::new(2, 512));
+        lanes.lanes.insert(2, Lane::new(-1, 512));
+        push_small(&mut lanes, 1, 2);
+        for _ in 0..sound::MOST_IN_A_ROW + 1 {
+            push_sound(&mut lanes, 2);
+        }
+        let mut taken = Vec::new();
+        while let Some(job) = lanes.start() {
+            taken.push(job.lane);
+            lanes.finish(&job, Ok(()));
+        }
+        let mut want = vec![2; usize::from(sound::MOST_IN_A_ROW)];
+        want.extend([1, 2, 1]);
+        assert_eq!(taken, want);
+        // One sound waits while every primary worker is busy.
+        lanes.burst_threshold = Some(4);
+        lanes.busy_primaries = lanes.primary_workers;
+        assert!(!lanes.burst_needed());
+        push_sound(&mut lanes, 2);
+        assert!(lanes.burst_needed());
+        lanes.sound_first = false;
+        assert!(!lanes.burst_needed());
     }
 
     #[test]
