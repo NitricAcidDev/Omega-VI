@@ -151,6 +151,7 @@ const ROWS: &[(&str, &str, Option<usize>, &[&str])] = &[
     ("bind-interact-y", GENERAL, None, &["INPUT_CONTEXT_Y"]),
     ("bind-interact-lockon", GENERAL, None, &["INPUT_INTERACT_LOCKON_Y"]),
     ("bind-interact-scene", GENERAL, None, &["INPUT_SCRIPT_RDOWN"]),
+    ("bind-take-weapon", GENERAL, None, &["INPUT_SCRIPT_LB"]),
     ("bind-loot", GENERAL, None, &["INPUT_LOOT"]),
     ("bind-loot-second", GENERAL, None, &["INPUT_LOOT2"]),
     ("bind-buy", GENERAL, None, &["INPUT_SHOP_BUY"]),

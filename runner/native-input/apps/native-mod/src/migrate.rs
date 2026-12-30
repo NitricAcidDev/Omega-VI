@@ -80,9 +80,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         why: "change-greet-taunt-why",
         lines: &[
             ("INPUT_INTERACT_POS", Some("none, Space"), "none, R"),
-            ("INPUT_INTERACT_NEG", Some("none, R"), "none, F"),
             ("INPUT_INTERACT_LOCKON_POS", Some("none, Space"), "none, R"),
-            ("INPUT_INTERACT_LOCKON_NEG", Some("none, R"), "none, F"),
         ],
     },
     // Holding R at such a prompt punched: on a controller both are X and the game picks one, from two sources both run.
@@ -98,6 +96,13 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         title: "change-x-prompts",
         why: "change-x-prompts-why",
         lines: &[("INPUT_THROW_CANCEL", Some("none, R"), "none, X")],
+    },
+    // Focused on an animal, scolding it was on the petting's key (both F).
+    Migration {
+        version: "1.5.3",
+        title: "change-taunt",
+        why: "change-taunt-why",
+        lines: &[("INPUT_INTERACT_NEG", Some("none, F"), "none, N"), ("INPUT_INTERACT_LOCKON_NEG", Some("none, F"), "none, N")],
     },
 ];
 
@@ -266,7 +271,7 @@ mod tests {
     #[test]
     fn the_claw_put_back_is_asked_about_only_on_space() {
         let on = |key: &str| {
-            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.4.4", "MigratedTo = 1.4.1");
+            let text = DEFAULT_BINDINGS.replace("ARM_ATTACHMENT = none, Mouse1", &format!("ARM_ATTACHMENT = none, {key}")).replace("MigratedTo = 1.5.3", "MigratedTo = 1.4.1");
             pending(&text, &Moved::new())
         };
         assert!(on("Mouse1").is_empty());

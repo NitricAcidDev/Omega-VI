@@ -1380,7 +1380,7 @@ fn taunting(live: &native_live::Live) -> bool {
     TAUNT_ACTIVE.load(Ordering::Relaxed) && (locks(live.actions.get(&lockon_hash()).map(|a| &a.keys)) || locks(live.buttons.get(&LT_SOURCE)))
 }
 
-/// The taunt's key is the enter vehicle key too (F). On a controller they are two buttons, so the game does not choose
+/// The taunt's key can be the enter vehicle key too (F, as it was shipped once). On a controller they are two buttons, so the game does not choose
 /// between them: beside a car, taunting someone also got in.
 fn taunt_masked(live: &native_live::Live, standin: Standin, vk: u32, taunting: bool) -> bool {
     taunting && standin.button == TIP_SOURCE && standin.action != taunt_hash() && live.actions.get(&taunt_hash()).is_some_and(|a| a.keys.contains(&vk))
@@ -4493,7 +4493,7 @@ mod steady_tests {
         assert_eq!(with_later_lines(&format!("{}{off}", "LS = Shift\nsteadyaim =\nPhoneMouse =\nVehicleMenuUp =\nWeaponSlot1 =\nItemSmoke =\nItemPills =\nWeaponSidearms =\nItemHeadphones =\nWeaponFlashlight =\nPhotoZoomIn =\nMouseSteer =\nMiddleFinger =\nINPUT_0xE2B557A3 =\nVehicleInteract =\nVehicleCannon =\nNitrous =\nBlinkerLeft =\nLimiterUp =\nGymTap =\nShopListUp =\nINPUT_PHONE_CAMERA =\nINPUT_NEXT_CAMERA =\nTriggerBoxPinUp =\n"), &us), None, "taken off by the player");
         // A key of an action's own is the one its button has in that file.
         let new = with_later_lines("A = V, J\nX =\nB = Ctrl\n", &us).unwrap();
-        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_CONTEXT_X = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none, R\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, F\n"), "{new}");
+        assert!(new.contains("\nINPUT_CATCH = none, V, J\n") && new.contains("\nINPUT_CONTEXT_X = none\n") && new.contains("\nINPUT_INTERACT_LOCKON_POS = none, R\n") && new.contains("\nINPUT_INTERACT_LOCKON_NEG = none, N\n"), "{new}");
         assert!(new.contains("\nINPUT_MINIGAME_QUIT = none, Ctrl\n") && new.contains("\nINPUT_COVER = none, Q\n"), "{new}");
         assert_eq!(with_later_lines("", &us), None);
     }
@@ -4891,7 +4891,8 @@ mod pointing_tests {
 
     #[test]
     fn the_taunt_key_does_not_also_enter_a_vehicle() {
-        let live = super::native_live::parse(super::DEFAULT_BINDINGS, super::pad_source);
+        let on_f = super::DEFAULT_BINDINGS.replace("INPUT_INTERACT_LOCKON_NEG = none, N", "INPUT_INTERACT_LOCKON_NEG = none, F");
+        let live = super::native_live::parse(&on_f, super::pad_source);
         let enter = super::Standin { button: super::TIP_SOURCE, action: 0, own: false };
         let taunt = super::Standin { button: 0x3007, action: super::taunt_hash(), own: true };
         assert!(super::taunt_masked(&live, enter, b'F'.into(), true));

@@ -90,6 +90,7 @@ These are the defaults of [`native-bindings.example.ini`](native-bindings.exampl
 | Interact  (second) | E | `INPUT_CONTEXT_Y` |
 | Interact  (focused) | E | `INPUT_INTERACT_LOCKON_Y` |
 | Prompt in a mission | E | `INPUT_SCRIPT_RDOWN` |
+| Take partner's weapon (in selector) | N | `INPUT_SCRIPT_LB` |
 | Rob (holding up) | E | `INPUT_INTERACT_LOCKON_ROB` |
 | Loot | E | `INPUT_LOOT` |
 | Loot  (second) | E | `INPUT_LOOT2` |
@@ -476,9 +477,9 @@ The file can be edited while the game runs; it is read again within a moment (se
 |---|---|---|
 | Answer a call | Space | `INPUT_PHONE_NOTIFICATION_ACCEPT` |
 | Greet / defuse  (close by) | R | `INPUT_INTERACT_POS` |
-| Taunt / warn  (close by) | F | `INPUT_INTERACT_NEG` |
+| Taunt / warn  (close by) | N | `INPUT_INTERACT_NEG` |
 | Greet / defuse  (focused) | R | `INPUT_INTERACT_LOCKON_POS` |
-| Taunt / warn  (focused) | F | `INPUT_INTERACT_LOCKON_NEG` |
+| Taunt / warn  (focused) | N | `INPUT_INTERACT_LOCKON_NEG` |
 | Third choice  (focused) | Ctrl | `INPUT_INTERACT_LOCKON_A` |
 | Study  (focused) | Q | `INPUT_INTERACT_LOCKON_TARGET_INFO` |
 | Study  (binoculars) | Q | `INPUT_INTERACT_LOCKON_STUDY_BINOCULARS` |
