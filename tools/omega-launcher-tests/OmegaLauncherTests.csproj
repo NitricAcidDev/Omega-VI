@@ -20,6 +20,7 @@
     <Compile Include="../omega-launcher/Web/QualityRestore.cs" Link="QualityRestore.cs" />
     <Compile Include="../omega-launcher/Web/PresetFile.cs" Link="PresetFile.cs" />
     <Compile Include="../omega-launcher/Web/ProPreset.cs" Link="ProPreset.cs" />
+    <Compile Include="../omega-launcher/Web/PicturePresets.cs" Link="PicturePresets.cs" />
     <Compile Include="../omega-launcher/Web/UpdateVersions.cs" Link="UpdateVersions.cs" />
     <Compile Include="../omega-launcher/StandaloneRelease.cs" Link="StandaloneRelease.cs" />
     <Compile Include="../omega-launcher/Web/ModReleases.cs" Link="ModReleases.cs" />
@@ -32,6 +33,7 @@
     <Compile Include="../omega-launcher/FolderLink.cs" Link="FolderLink.cs" />
     <Compile Include="../omega-launcher/RunnerFolder.cs" Link="RunnerFolder.cs" />
     <Compile Include="../omega-launcher/RunnerSlots.cs" Link="RunnerSlots.cs" />
+    <Compile Include="../omega-launcher/ModModes.cs" Link="ModModes.cs" />
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
     <Compile Include="../omega-launcher/StorageTransfer.cs" Link="StorageTransfer.cs" />

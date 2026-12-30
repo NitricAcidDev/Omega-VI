@@ -264,6 +264,8 @@ internal sealed partial class Backend
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
         bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null)
     {
+        // The PortWatch benchmark runs as Series X whatever the player has chosen.
+        bool seriesX = settings.SeriesX || benchmark?.PortWatch == true;
         string? exe = GamePath();
         string? runner = PreviewRunnerExe();
         if (exe is null || runner is null || !LaunchIdle || RunnerIsRunning())
@@ -294,7 +296,7 @@ internal sealed partial class Backend
         };
         string[] arguments = shadersOnly
             ? ["prepare-shaders", Path.GetDirectoryName(exe)!, "--pipelines"]
-            : ["run", exe, "--execute", "--console", settings.SeriesX ? "series-x" : "series-s"];
+            : ["run", exe, "--execute", "--console", seriesX ? "series-x" : "series-s"];
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         var slot = start.WorkingDirectory;
         start.Environment["LARP_GAME_DIR"] = Path.GetDirectoryName(exe)!;
@@ -360,7 +362,7 @@ internal sealed partial class Backend
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
-        if (!shadersOnly && PreviewDefaultsPath(exe, settings.SeriesX) is { } defaults)
+        if (!shadersOnly && PreviewDefaultsPath(exe, seriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         SyncFile();
         if (!shadersOnly)
@@ -416,7 +418,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add("--card-budget");
             start.ArgumentList.Add(fileValues["OMEGA_VRAM_BUDGET_MB"]);
         }
-        var catalog = PreviewCatalog(runner, PreviewDefaultsPath(exe, settings.SeriesX));
+        var catalog = PreviewCatalog(runner, PreviewDefaultsPath(exe, seriesX));
         start.Environment.Remove("LARP_DLSS_PRESET");
         var dlssPreset = fileValues.GetValueOrDefault("OMEGA_DLSS_PRESET", "");
         if (dlssPreset == "auto")

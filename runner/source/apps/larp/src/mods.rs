@@ -297,7 +297,7 @@ pub fn load_mods() {
         tracing::info!("mods: off (LARP_NO_MODS=1)");
         return;
     }
-    let mut folders: Vec<Vec<PathBuf>> = mod_dirs()
+    let folders: Vec<Vec<PathBuf>> = mod_dirs()
         .iter()
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .map(|entries| {
@@ -308,18 +308,6 @@ pub fn load_mods() {
                 .collect()
         })
         .collect();
-    // Append SafeExit after user mods so ViceHook can initialize first.
-    // A manually installed copy takes priority through normal deduplication.
-    if !std::env::var("OMEGA_SAFE_EXIT").is_ok_and(|v| v.trim() == "0")
-        && !std::env::var("OMEGA_EXCLUSIVE_MODS").is_ok_and(|v| v == "1")
-        && !std::env::var("OMEGA_SESSION_MULTIPLAYER").is_ok_and(|v| v == "1")
-        && let Some(plugin) = std::env::current_exe().ok().and_then(|exe| {
-            exe.parent().map(|dir| dir.join("builtin-mods").join("SafeExit.dll"))
-        })
-        && plugin.is_file()
-    {
-        folders.push(vec![plugin]);
-    }
     load_folders(folders, load_library, |event| match event {
         ModEvent::Loaded(dll) => {
             let name = file_stem(&dll);

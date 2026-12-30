@@ -810,7 +810,7 @@ function chooseConsole(choice) {
     if (state.proMode) return;
     const gb = state.videoMemoryGb;
     confirmBox({ title: "Use PS5 Pro settings?", yes: "Use PS5 Pro", cmd: "proMode", args: { on: true },
-      text: "Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. They are Omega's choice, not values read from a PS5 Pro. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
+      text: "Series X with higher graphics settings, Ray Reconstruction, Reflex Boost and, on RTX cards, Raw reflections. They are Omega's choice, not values read from a PS5 Pro. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
         + (gb > 0 && gb < 11.5 ? `\n\nThis graphics card has ${gb} GB, so it may stutter or crash.` : "")
         + "\n\nYour current settings are kept and come back when you choose Series X or Series S." });
   } else if (state.proMode) {
@@ -877,12 +877,12 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
-// Frame rate to sharpness (Backend.PicturePresets).
+// Frame rate to sharpness (Web/PicturePresets.cs).
 const PICTURE_PRESETS = [
-  ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation."],
-  ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation."],
-  ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation."],
-  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections."],
+  ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation. On RTX cards it turns Raw reflections and Ray Reconstruction off."],
+  ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
+  ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
+  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections. On RTX cards also Raw reflections and Omega's tuning."],
 ];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;
@@ -1554,7 +1554,7 @@ function renderWarmup(w, sh) {
 }
 
 // ---- Benchmark (Web/Backend.Benchmark.cs) ----
-const BENCH_DEFAULTS = { route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const BENCH_DEFAULTS = { preset: "current", route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
 const benchRows = [];
 const benchValue = key => localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
 function buildBenchmark() {
@@ -1566,6 +1566,8 @@ function buildBenchmark() {
     return r;
   };
   $("#benchOptions").replaceChildren(
+    option("preset", "Settings", "choice", [["current", "Current settings"], ["portwatch", "PortWatch (Series X, 4K)"]],
+      "PortWatch: Series X, 1440p upscaled to 4K on Quality, ray tracing on, the game's default quality settings, and raw reflections on NVIDIA cards. Your own settings are not changed."),
     option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
       ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
       "The time is for one run, without loading. The full reference covers six places, day and night."),
@@ -1573,7 +1575,7 @@ function buildBenchmark() {
     option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
     option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
   $("#benchStart").onclick = () => run("benchmarkStart",
-    { route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+    { preset: benchValue("preset"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
   $("#benchRemove").onclick = () => run("virageRemove");
@@ -1605,7 +1607,7 @@ function renderBenchmark(b) {
   $("#benchRuns").replaceChildren(...runs.map(r => {
     const tr = el("tr");
     const measured = r.passes.length > 0;
-    const route = el("td", null, r.route);
+    const route = el("td", null, r.portWatch ? r.route + " · PortWatch" : r.route);
     route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
     const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
     if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");
@@ -1757,6 +1759,48 @@ function buildMods() {
       }).then(handle, err => toast(err.message));
     } else toast("Dropping files needs the launcher window: use Choose file.");
   });
+}
+
+// Mods with a Story and a Sandbox switch each (Web/Backend.CustomMods.cs). Drawn again only
+// when something changed, and the switch in use keeps the keyboard focus.
+const modLists = {};
+function renderModList(at, status, mods, empty) {
+  const items = mods?.items ?? [];
+  const text = $(status);
+  text.textContent = mods?.error || (items.length ? "" : empty);
+  text.hidden = !text.textContent;
+  const key = JSON.stringify(items);
+  if (modLists[at] === key) return;
+  modLists[at] = key;
+  const list = $(at);
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.mod : null;
+  list.hidden = !items.length;
+  list.replaceChildren(...items.map(mod => {
+    const line = el("div", "mod-mode-row" + (mod.loads ? "" : " off"));
+    const name = el("div", "mod-mode-name");
+    name.append(el("strong", "", mod.name));
+    if (mod.note) name.append(el("div", "muted small", mod.note));
+    line.append(name);
+    for (const [mode, label] of [["story", "Story"], ["sandbox", "Sandbox"]]) {
+      const box = el("label", "mod-mode", label);
+      const input = el("input", "switch");
+      input.type = "checkbox";
+      input.setAttribute("role", "switch");
+      input.setAttribute("aria-label", `Load ${mod.name} in ${label}`);
+      input.dataset.mod = mode + " " + mod.id;
+      input.checked = mod[mode];
+      input.disabled = !mod.loads;
+      input.onchange = () => {
+        // The answer decides what is shown, also when nothing changed.
+        delete modLists[at];
+        run("modMode", { id: mod.id, sandbox: mode === "sandbox", on: input.checked });
+      };
+      box.append(input);
+      line.append(box);
+    }
+    return line;
+  }));
+  if (focused) [...list.querySelectorAll("input")].find(input => input.dataset.mod === focused)?.focus();
 }
 
 // ---- System ----
@@ -2153,17 +2197,7 @@ function renderState() {
 
   const customMods = s.customMods;
   $("#customModsCard").hidden = !customMods;
-  const modNames = customMods?.names ?? [];
-  const modStatus = $("#customModsStatus");
-  modStatus.textContent = customMods?.error || (modNames.length ? "" : "No custom mods found.");
-  modStatus.hidden = !modStatus.textContent;
-  const modList = $("#customModsList");
-  modList.hidden = !modNames.length;
-  modList.replaceChildren(...modNames.map(name => {
-    const item = document.createElement("li");
-    item.textContent = name;
-    return item;
-  }));
+  renderModList("#customModsList", "#customModsStatus", customMods, "No custom mods found.");
   const mp = s.viMp;
   $("#viMpControls").hidden = $("#viMpChip").hidden = $("#viMpText").hidden = !mp;
   if (mp) {
@@ -2223,6 +2257,7 @@ function renderState() {
   $("#viseRemove").hidden = !vs.installed;
   $("#viseRemove").disabled = !vs.canChange;
   $("#viseOpen").hidden = !vs.installed;
+  renderModList("#viseModsList", "#viseModsError", vs.mods, "");
 
   const ml = s.meritline || {};
   $("#meritlineText").textContent = ml.text || "";

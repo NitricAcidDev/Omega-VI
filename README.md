@@ -164,12 +164,16 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   profile with their graphics settings; tick two to compare them. Differences under about 15 %
   between runs are noise. **Copy as text** and **Clear history** are under it.
 - **Quality preset** is available on Home and under Settings → Quality.
-  New installations start with the game's own reflection defaults, with Ray Reconstruction
-  and Neural Rendering off.
+  On an RTX card new installations start with Raw reflections, Ray Reconstruction and Omega's
+  tuning on. Other cards cannot run Raw reflections and start with the game's own reflections
+  and Ray Reconstruction off. Neural Rendering starts off on both.
   **Max FPS**, **Performance**, **Balanced** and **Quality** are in the same list, and
   **Add preset…** at its end saves your current settings as your own preset. The four set
-  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
-  reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
+  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation. On RTX
+  cards Performance, Balanced and Quality also turn on Raw reflections, Ray Reconstruction and
+  Omega's tuning, and Max FPS turns them off for frame rate. An update does not change your
+  settings: choose the preset again to get its new values, and **Restore custom settings** to go
+  back. The four presets follow
   those of the upstream runner's launcher (GPL-3.0).
   Under Settings → Quality, **Export…** writes a saved preset or the current settings to a
   `.omega-preset.json` file and **Import…** adds such a file to your list without applying it.
@@ -318,10 +322,10 @@ own settings but loads nothing from the next start on.
 | Mod | What it does | Switch | In game |
 | --- | --- | --- | --- |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) by ACDevkit | A story-mode mod menu: vehicles, weapons, wardrobe, teleports, noclip and more, offline only. Recommended: it fixes the game's weather bug. Leave its **Fix Game Weather** off for now (in Kerosene 0.13.0 it stalls the game under Omega) | **Load Kerosene** | **F4** (controller: RB + d-pad left); **F5** toggles Omega's first-person view |
-| [VISE](https://github.com/letilav0/VISE) by letilav0 | Useful for manually installed mods that need it: loads ASI plugins and Luau scripts, with a trainer menu. Single player only | **Load VISE** | **Insert** |
+| [VISE](https://github.com/letilav0/VISE) by letilav0 | Useful for manually installed mods that need it: loads ASI plugins and Luau scripts, with a trainer menu. Single player only | **Load VISE**, then **Story** and **Sandbox** for each plugin and script | **Insert** |
 | [Meritline](https://github.com/iamdopamine/Meritline) by iamdopamine | Console-style achievement pop-ups and a list of the game's 54 achievements with progress and local Gamerscore. Unlocks are kept in Omega's folder. Sandbox never unlocks achievements | **Load Meritline** | **Home** or the Xbox Guide button; Ctrl+Shift+F11 |
 | DLSS neural rendering | NVIDIA's neural rendering model on the DLSS picture. Needs DLSS and an RTX 50 card, and your own NVIDIA-signed `nvngx_dlssnr.dll`: Omega never downloads or ships it | **Neural rendering** (also live in F1) | F1 |
-| Custom mods | Your own compatible `.asi` or `.dll` files in the mods folder (the card appears when there are some), picked up on the next story launch | | |
+| Custom mods | Your own compatible `.asi` or `.dll` files in the custom folder, and any you put in the mods folder yourself | **Load custom mods** for the custom folder, then **Story** and **Sandbox** for each mod | |
 
 New profiles start with optional mods off. If Kerosene is installed, it
 loads only in Sandbox by default. Choose **Load custom mods** before launching
@@ -329,15 +333,12 @@ with files from the custom folder. Existing saved mod choices take precedence.
 
 ### Runner options
 
-**SafeExit** and **Reduce low-FPS slow motion** are off by default in the
-launcher's **Settings**. SafeExit is bundled with the runner for offline
-play. Its in-game prompt and save support require ViceHook.
-The offline simulation option raises the supported build's simulation step
-cap from about 67 ms to 150 ms. It can reduce slow-motion effects at low
-frame rates. It does not increase FPS.
+**Reduce low-FPS slow motion** is off by default in the launcher's
+**Settings**. It applies to offline play and raises the supported build's
+simulation step cap from about 67 ms to 150 ms. It can reduce slow-motion
+effects at low frame rates. It does not increase FPS.
 
-Credits go to [hamzahadu for SafeExit](https://github.com/hamzahadu/SafeExit/releases/tag/v1.0.1)
-and [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
+Credits go to [luciadesanta for the simulation patch reference](https://github.com/luciadesanta/vodka-simulation-patch).
 
 Key and mouse prompt pictures are from [Kenney Input Prompts](https://kenney.nl/assets/input-prompts),
 released under CC0 (public domain).
@@ -360,7 +361,8 @@ offered (Kerosene has a first-person view), and the Kerosene Multiplayer addon h
 Mods page. The **SixM** card is gone too: if you installed its launcher, remove it in Windows Settings.
 
 The switches are stored in the launcher's `settings.json`. Off renames a mod's loadable file to
-`<name>.off` (the runner loads only `*.dll` from its mods folder). `scripts/Set-KeroseneKeys.ps1` sets
+`<name>.off` (the runner loads only `*.dll` from its mods folder). Single custom mods and VISE plugins and
+scripts work the same way, for each mode; one nobody switched is left as it is. `scripts/Set-KeroseneKeys.ps1` sets
 Kerosene's menu to F4 and noclip to Page Up, because its defaults clash with the runner's fullscreen
 and memory-flush keys. The installers (`scripts/Install-*.ps1`) say where each item comes from and
 how it is checked.

@@ -25,6 +25,7 @@ const ALLOWED_EXTENSIONS: &[&str] = &[
 ];
 const ALLOWED_NAMES: &[&str] = &[
     ".gitignore",
+    ".ignore",
     ".gitattributes",
     ".editorconfig",
     ".omega-root",

@@ -317,6 +317,8 @@
         <span class="spacer"></span>
         <button class="link" id="viseSource">VISE on GitHub</button>
       </div>
+      <p class="muted small" id="viseModsError" hidden></p>
+      <div id="viseModsList" hidden></div>
     </div>
     <div class="card">
       <div class="card-head" data-preview-mod><h3>Meritline achievements</h3><span class="chip" id="meritlineChip">Not installed</span></div>
@@ -361,10 +363,10 @@
     </div>
     <div class="card" id="customModsCard" hidden>
       <div class="card-head" data-preview-mod><h3>Custom mods</h3><button class="btn" id="customModsOpen">Open folder</button></div>
-      <p class="muted">Add compatible .asi or .dll files directly to this folder, then enable loading.</p>
+      <p class="muted">Add compatible .asi or .dll files directly to this folder, then enable loading. Each mod has its own switch for Story and for Sandbox.</p>
       <div id="customModsToggle"></div>
       <p class="muted small" id="customModsStatus"></p>
-      <ul id="customModsList" hidden></ul>
+      <div id="customModsList" hidden></div>
     </div>
   </section>
 
@@ -401,7 +403,7 @@
   <!-- Benchmark -->
   <section class="page" id="page-benchmark">
     <header class="page-head">
-      <div><h2>Benchmark</h2><p class="muted">Flies the same route through the game every time and measures it with your current settings.</p></div>
+      <div><h2>Benchmark</h2><p class="muted">Flies the same route through the game every time and measures it, with your own settings or PortWatch’s.</p></div>
     </header>
     <div class="card">
       <div class="card-head"><h3>New run</h3><span class="chip" id="benchChip">Not installed</span></div>

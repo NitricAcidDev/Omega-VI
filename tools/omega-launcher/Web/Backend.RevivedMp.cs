@@ -89,6 +89,8 @@ internal sealed partial class Backend
         {
             if (GamePath() is not { } game || PreviewRunnerExe() is not { } runner)
                 return new { toast = "Choose a game folder and install Omega Runner NG first." };
+            // Its games load the custom folder too, with Story's switches.
+            if (!TryApplyModSwitches()) return new { toast = modSwitchError };
             Directory.CreateDirectory(RevivedMpData);
             string roaming = Path.Combine(RevivedMpData, "appdata");
             string local = Path.Combine(RevivedMpData, "localappdata");

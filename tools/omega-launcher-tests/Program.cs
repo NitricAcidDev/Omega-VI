@@ -15,6 +15,7 @@ SessionReportTests.Run(Check);
 BugReportTests.Run(Check);
 SaveBackupsTests.Run(Check);
 ProPresetTests.Run(Check);
+PicturePresetTests.Run(Check);
 
 Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
     "Stable detects a newer release even when the installed commit count is higher");
@@ -303,6 +304,90 @@ if (OperatingSystem.IsWindows())
     }
 }
 
+// One mod's Story and Sandbox switches: off means no file a loader would open is left for that mode.
+{
+    string root = Directory.CreateTempSubdirectory("omega-mod-modes-").FullName;
+    void Put(string path, string text) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
+    try
+    {
+        string folder = Path.Combine(root, "plugins");
+        var place = new ModModes.Place("custom", folder, [".asi", ".dll"], ["ViceHook.dll"]);
+        Check(ModModes.List(place, null).Count == 0, "A missing mods folder has no mods");
+        foreach (string name in new[] { "a.asi", "b.DLL", "handmade.asi.off", "notes.txt", "ViceHook.dll", ".disabled/aside.asi" })
+            Put(Path.Combine(folder, name), name);
+        string[] Loadable() => Directory.EnumerateFiles(folder).Select(path => Path.GetFileName(path)!)
+            .Where(name => Path.GetExtension(name).ToLowerInvariant() is ".asi" or ".dll" && name != "ViceHook.dll").Order().ToArray();
+        ModModes.Mod Find(string name, IReadOnlyDictionary<string, string>? choices) => ModModes.List(place, choices).Single(mod => mod.Name == name);
+
+        Check(ModModes.List(place, null).Select(mod => $"{mod.Name} {mod.Story} {mod.Sandbox} {mod.Aside}").SequenceEqual(
+            ["a.asi True True False", "aside.asi False False True", "b.DLL True True False", "handmade.asi False False False"]),
+            "Without a choice a mod is on or off as its file is, in both modes");
+        ModModes.Apply(place, null, sandbox: false);
+        ModModes.Apply(place, new Dictionary<string, string> { ["custom/a.asi"] = "nonsense" }, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi", "b.DLL"]) && File.Exists(Path.Combine(folder, "handmade.asi.off")),
+            "Mods nobody switched are left as they are");
+
+        var choices = ModModes.With(null, Find("a.asi", null), sandbox: false, on: false);
+        choices = ModModes.With(choices, Find("b.DLL", choices), sandbox: true, on: false);
+        choices = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(System.Text.Json.JsonSerializer.Serialize(choices))!;
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(Loadable().SequenceEqual(["b.DLL"]), "Story starts without the mod switched off for Story");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi"]), "Sandbox starts without the mod switched off for Sandbox");
+        Check(Find("a.asi", choices) is { Story: false, Sandbox: true } && Find("b.DLL", choices) is { Story: true, Sandbox: false },
+            "The switches show the choice, whichever mode ran last");
+
+        // Switched on again while the game runs: nothing moves until the next start.
+        choices = ModModes.With(choices, Find("b.DLL", choices), sandbox: true, on: true);
+        Check(Find("b.DLL", choices) is { Story: true, Sandbox: true }, "Switching on is remembered before the file moves");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().SequenceEqual(["a.asi", "b.DLL"]), "The next start loads it again");
+
+        choices = ModModes.With(choices, Find("handmade.asi", choices), sandbox: true, on: true);
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(!Loadable().Contains("handmade.asi"), "A mod turned on for Sandbox stays out of Story");
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(Loadable().Contains("handmade.asi"), "and loads in Sandbox");
+
+        // A new version dropped in over a switched-off mod.
+        ModModes.Apply(place, choices, sandbox: false);
+        Put(Path.Combine(folder, "a.asi"), "new");
+        ModModes.Apply(place, choices, sandbox: false);
+        Check(!Loadable().Contains("a.asi") && File.ReadAllText(Path.Combine(folder, "a.asi.off")) == "new",
+            "A new copy of a switched-off mod stays off");
+
+        var aside = Find("aside.asi", choices);
+        ModModes.TakeBack(aside);
+        choices = ModModes.With(choices, aside, sandbox: false, on: true);
+        ModModes.Apply(place, choices, sandbox: true);
+        Check(!Loadable().Contains("aside.asi") && Find("aside.asi", choices) is { Story: true, Sandbox: false, Aside: false },
+            "A plugin VISE set aside comes back for the chosen mode only");
+
+        if (OperatingSystem.IsWindows())
+        {
+            using var held = new FileStream(Path.Combine(folder, "b.DLL"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            var off = ModModes.With(choices, Find("b.DLL", choices), sandbox: false, on: false);
+            bool refused = false;
+            try { ModModes.Apply(place, off, sandbox: false); } catch (IOException) { refused = true; }
+            Check(refused, "A mod that cannot be switched off stops the start");
+        }
+
+        Put(Path.Combine(folder, "linked.asi"), "..vicehook.dll..");
+        Check(ModModes.NeedsViceHook(Find("linked.asi", null)) && !ModModes.NeedsViceHook(Find("b.DLL", null)),
+            "Only a mod linked against ViceHook asks for it");
+
+        // An update of VISE must not switch a plugin back on.
+        var spec = new ProxyLoaderSpec("Test", "proxy.dll", ["proxy.dll"], [], ["plugins"], [], []);
+        string bundle = Path.Combine(root, "bundle"), user = Path.Combine(root, "user");
+        Put(Path.Combine(bundle, "plugins", "menu.asi"), "two");
+        Put(Path.Combine(user, "plugins", "menu.asi.off"), "one");
+        ProxyLoader.Seed(spec, bundle, user);
+        Check(!File.Exists(Path.Combine(user, "plugins", "menu.asi")) &&
+            File.ReadAllText(Path.Combine(user, "plugins", "menu.asi.off")) == "two", "An updated plugin that is switched off stays off");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 // Mods install from the scripts inside the launcher, so they work without a checkout beside it.
 {
     var assembly = System.Reflection.Assembly.GetExecutingAssembly();
@@ -518,7 +603,7 @@ RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>
 Check(runnerStart.Environment["OMEGA_RT_DENOISE"] == "0" && runnerStart.Environment["OMEGA_SHADOW_FAST_HASH"] == "0",
       "Runner environment forwards reflection and performance switches");
 Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "0" && runnerStart.Environment["OMEGA_SIMULATION_STEP"] == "0",
-    "Bundled optional mods default to disabled");
+    "SafeExit stays off and the simulation option defaults to off");
 foreach (string key in ReflectionTuning.Keys)
 {
     Check(ReflectionTuning.Current(key, null) == "0", "Reflection tuning is off for a new profile: " + key);
@@ -527,7 +612,7 @@ foreach (string key in ReflectionTuning.Keys)
 }
 Check(ReflectionTuning.Saved("OMEGA_ENV_OMEGA_GI_MEDIUM", "") == "" && ReflectionTuning.Current("OMEGA_ENV_OMEGA_GI_MEDIUM", null) == "", "Other graphics switches keep their meaning of empty");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_ENV_OMEGA_SAFE_EXIT"] = "1" });
-Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "1", "An explicit SafeExit choice overrides its default");
+Check(runnerStart.Environment["OMEGA_SAFE_EXIT"] == "0", "A SafeExit choice saved by an older launcher no longer loads it");
 Check(!runnerStart.Environment.ContainsKey("LARP_PINGPONG_EXCHANGE"),
       "Runner default clears an inherited override");
 Check(!runnerStart.Environment.ContainsKey("LARP_bad") && !runnerStart.Environment.ContainsKey("OMEGA_BAD_VALUE") &&
@@ -573,6 +658,20 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         bench.Environment["VIRAGE_SERIES_DIR"] == Path.Combine("run", "series"), "a benchmark starts, repeats and ends by itself");
     Check(VirageRun.GraphicsChanges(false).SequenceEqual([("frame_generation", "off")]) &&
         VirageRun.GraphicsChanges(true).Contains(("frame_rate", "uncapped")), "generated frames are never measured");
+
+    var pins = VirageRun.PortWatchChanges(true, "fsr", ["shadow_quality"]).ToDictionary(p => p.Key, p => p.Value);
+    Check(pins["upscaler"] == "dlss" && pins["upscaler_mode"] == "quality" && pins["ray_reconstruction"] == "on" &&
+        pins["raw_reflections"] == "on" && pins["shadow_quality"] == "" && pins["texture_detail"] == "",
+        "PortWatch on NVIDIA is DLSS Quality with raw reflections and the title's own quality");
+    var other = VirageRun.PortWatchChanges(false, "xess", []).ToDictionary(p => p.Key, p => p.Value);
+    Check(other["upscaler"] == "xess" && other["upscaler_mode"] == "ultra quality" && other["raw_reflections"] == "off",
+        "PortWatch on other cards keeps XeSS on Ultra Quality, without raw reflections");
+    bench.Environment["LARP_UPSCALER_SCALE"] = "0.5";
+    bench.Environment["LARP_DLSS_PRESET"] = "m";
+    VirageRun.ApplyPortWatch(bench);
+    Check(bench.Environment["LARP_RESOLUTION"] == "3840x2160" && bench.Environment["LARP_RT"] == "hardware" &&
+        !bench.Environment.ContainsKey("LARP_UPSCALER_SCALE") && bench.Environment["LARP_DLSS_PRESET"] == "k",
+        "PortWatch output, ray tracing and Quality win over launch variables");
 
     var pass = VirageRun.ReadPass("""{"route":{"name":"city_60s"},"runs_valid":3,"runs_planned":3,"metrics":{"avg_fps":{"mean":41.5},"low_1pct_avg_fps":{"mean":30.25},"p99_ms":{"mean":33.1}}}""");
     Check(pass == new VirageRun.Pass("city_60s", 41.5, 30.25, 33.1, 3, 3), "a VIrage summary is read");

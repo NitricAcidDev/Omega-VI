@@ -30,7 +30,7 @@ internal static class ProxyLoader
 
     /// Brings the player's folders up to date with a newly unpacked bundle. The bundle's own files
     /// are replaced; settings (*.ini) and the player's own files stay, and a file the player moved
-    /// to ".disabled" stays there.
+    /// to ".disabled" or switched off ("<name>.off", ModModes.cs) stays so.
     internal static void Seed(ProxyLoaderSpec spec, string bundle, string user)
     {
         foreach (string folder in spec.UserFolders)
@@ -46,7 +46,8 @@ internal static class ProxyLoader
                 if (File.Exists(off) || (!File.Exists(target) &&
                     spec.DisabledByDefault.Contains($"{folder}/{name.Replace('\\', '/')}", StringComparer.OrdinalIgnoreCase)))
                     target = off;
-                if (File.Exists(target) && Path.GetExtension(target).Equals(".ini", StringComparison.OrdinalIgnoreCase)) continue;
+                else if (!File.Exists(target) && File.Exists(target + ModModes.Off)) target += ModModes.Off;
+                if (File.Exists(target) && Path.GetExtension(name).Equals(".ini", StringComparison.OrdinalIgnoreCase)) continue;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(file, target, overwrite: true);
             }

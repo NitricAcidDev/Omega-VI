@@ -1,0 +1,7 @@
+# Read by ripgrep and tools built on it, not by Git or Cargo. Generated or vendored files that
+# flood a search; `rg --no-ignore` or a full file path still reaches them.
+# See docs/code-map.md.
+*.digests
+Cargo.lock
+/runner/source/shaders/replace/*.hlsl
+/runner/native-input/third-party/

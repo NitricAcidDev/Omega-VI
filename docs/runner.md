@@ -64,13 +64,14 @@ cache, and custom-mod settings. ReVIvedMP launcher settings live under
 button verifies the official GitHub SHA-256. Current ReVIvedMP connections
 use a home network or VPN.
 
-**SafeExit** and **Reduce low-FPS slow motion** start off in launcher
-Settings and apply to offline sessions when enabled. Their off switches are
-`OMEGA_SAFE_EXIT=0` and `OMEGA_SIMULATION_STEP=0`. SafeExit's save
-support requires ViceHook, so while SafeExit is on the launcher keeps an
-installed ViceHook loaded even with Kerosene off (the `.asi` files beside it
-then load too). The simulation change checks the game build
-and original cap before changing it.
+**Reduce low-FPS slow motion** starts off in launcher Settings and applies to
+offline sessions when enabled. Its off switch is `OMEGA_SIMULATION_STEP=0`.
+The simulation change checks the game build and original cap before changing it.
+
+SafeExit is no longer bundled or loaded. Runners up to v4.0.0 still have its
+file, so the launcher always starts them with `OMEGA_SAFE_EXIT=0`, even if an
+earlier launcher saved it as on. Closing the window or Alt+F4 ends the game
+without a prompt or a save.
 
 The previous Kerosene MP runner tile and session commands are retired in
 Omega Runner NG. Its files and existing `kerosene-mp-saves` and sandbox data

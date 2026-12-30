@@ -1,52 +1,59 @@
 # Working on Omega VI
 
-- Read [Current issues](docs/current-issues.md) before working on a bug. Update that file in the same change when you discover a new issue, learn something that changes an existing diagnosis, or verify a fix. Remove verified issues from the active list and leave the evidence in the relevant test notes.
-- Fetch the destination branch before starting and again before publishing. Check `git status` and `git worktree list` first. Preserve other contributors' changes and use a separate branch or worktree for concurrent edits.
-- Commit each coherent change separately. Stage explicit files or hunks. Push each verified commit to `Main` with a normal push unless the owner directs another destination. If the remote advances, review the new commits and integrate them before retrying.
-- For rendering work on NVIDIA, start with Series S at 1080p and ray tracing off unless the task asks for another profile. Test the same save, camera view, resolution, and cache state before attributing a change in performance to a patch.
-- Report gameplay separately from menu FPS. Record frame time, draw drops, pipeline backlog, memory and transfer costs when available. Compare a stationary interior view and a camera pan when checking lighting, reflections, or streaming.
-- Keep the original graphics option available when adding visual corrections. Prefer fixing shader translation, bindings, or resource lifetime when those explain the artifact.
-- Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega\Omega-RunnerNG`, saves in `Omega\data`, the runner's settings and logs in `Omega\darner` (the name is from an older runner) and the launcher's files under `Omega`. The launcher moves them from the folders older versions used on its first start, and `scripts\Move-OmegaStorage.ps1` does the same from PowerShell; the old folders are renamed `*.moved-to-Omega-<time>` when something was already in the new place. Settings → Folders → **Storage location** moves everything to another folder (the launcher restarts and moves it before anything opens a file); `%LOCALAPPDATA%\Omega` then is a junction to it, so paths stay the same.
-- If an old install still keeps a `data` folder under its install root, tell the user that it needs to migrate. Close the game normally before copying saves, then run `.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'`. The script copies data and cache into `%LOCALAPPDATA%\Omega` and preserves existing files. Verify the new location before launching again and keep the old folder as a backup.
-- Follow [the asset policy](docs/asset-policy.md). Keep game files, extracted shaders, saves, captures, and raw logs outside the repository. Summary metrics and synthetic tests belong in the repository.
+These rules bind every agent (Claude, Codex or another tool). `<repo>` is the shared checkout and `<locks>` the shared coordination folder: `E:\Omega\repo` and `E:\Omega\logs-share` in the reference setup.
 
-## Working rules for agents
+## Read little
 
-These rules are binding for every agent (Claude, Codex or another tool). [HANDOFF.md](HANDOFF.md) has the longer background and the current state.
+The notes and sources are large. Open what the task needs, not everything:
 
-**Places.** In these docs `<repo>` is the shared checkout and `<locks>` is the shared coordination folder. In the reference setup they are `E:\Omega\repo` and `E:\Omega\logs-share`; adjust for another machine. Scratch folders, private build copies and raw bench output live beside the checkout, never in it.
+1. [Code map](docs/code-map.md): where a change belongs, which files are huge, which test covers it.
+2. For a bug, search [current issues](docs/current-issues.md) for its words (`git grep -n "^## " -- docs/current-issues.md` lists the entries) and read only that section. Do the same in [performance results](docs/performance.md) before a performance change.
+3. [HANDOFF.md](HANDOFF.md) for release state, logs and benches; [runner build](docs/runner-build.md) for building; [launcher handoff](docs/HANDOFF-launcher.md) for the launcher, by section; [flicker handoff](docs/flicker-handoff.md) for tree, shadow or whole-frame flicker; [renderer checklists](docs/renderer-checklist.md) for the open renderer goals and how each is verified.
+4. `docs/archive/` holds old notes: search it, never read a file whole.
 
-**Read first.** [HANDOFF.md](HANDOFF.md), then [current issues](docs/current-issues.md), [performance results](docs/performance.md) and [the runner](docs/runner.md). For tree, shadow or whole-frame flicker read [the flicker handoff](docs/flicker-handoff.md). The launcher has [its own handoff](docs/HANDOFF-launcher.md). When you pause or stop, write where you stopped and how to resume into `docs/current-issues.md` (and a handoff file if the topic has one) in the same push, so another agent can continue.
+Search with a path (`runner/source/crates/larp-gpu`, not the repository), then read the lines around the match. Never print a file over 100 KB. Send build and test output to a file and show only errors and the summary.
 
-**Goal.** More FPS and less RAM and VRAM with no loss of visual quality. The target is the Series X profile at native 1080p with hardware ray tracing and 40 base FPS, raised from 30 on 26 December (frame generation off for the measurement). See [the 40 FPS handoff](docs/HANDOFF-fps40.md). Fix real usage; do not hide a problem with a hard cap or by lowering settings. Report gameplay FPS separately from menu FPS and from frame-generation output.
+## Goal
 
-**The owner's PC.** All work is local on the owner's PC, in the shared checkout. Do not use cloud threads unless the owner asks. Codex CLI is allowed; credit it in a commit only when it contributed to that commit. Resume automatically after a usage limit resets. The owner plays and tests in game: never change their `darner-settings.txt` (copy it into a scratch folder for benches), and never remove a setting they use.
+More FPS and less RAM and VRAM with no loss of visual quality: the Series X profile at native 1080p with hardware ray tracing at 40 base FPS, frame generation off for the measurement ([the 40 FPS handoff](docs/HANDOFF-fps40.md)). Fix real usage; do not hide a problem with a hard cap or by lowering settings. Prefer fixing shader translation, bindings or resource lifetime when those explain an artifact, and keep the original graphics option available when adding a visual correction.
 
-**While the game runs, do not build or bench.** The game is any running `omega.exe`, `darner.exe` (old name), `sixmoon.exe` or `larp.exe`. Then run no cargo, rustc, build script or bench, and only read logs. Stop only processes you started, by their id; if the owner starts the game while a build or bench of yours runs, stop yours. Do not launch the game yourself unless it is truly needed.
+## The owner's PC
 
-**Lock files.** Before any build or bench, check `<locks>\*.lock` and the process list. A lock means another agent or the owner holds the PC: wait for it. Create your own lock (`bench-<topic>.lock`) before you start and delete it when you finish, also after a failed turn. Release it as soon as you do not need the PC.
+- All work is local, in the shared checkout. No cloud threads unless the owner asks. Codex CLI is allowed; credit it in a commit only when it contributed to that commit. Resume after a usage limit resets.
+- The owner plays and tests in game. Never change their `darner-settings.txt` or saves (copy the settings to a scratch folder for a bench), and never remove a setting they use.
+- **While the game runs (`omega.exe`, `darner.exe`, `sixmoon.exe` or `larp.exe`), no cargo, rustc, build script or bench:** only read logs. If the owner starts it while a build or bench of yours runs, stop yours. Stop only processes you started, by id. Do not launch the game.
+- **Locks.** Before a build or bench check `<locks>\*.lock` and the process list, and wait for any lock. Create your own (`bench-<topic>.lock`), hold it only while you need the PC, and delete it when you finish, also after a failure.
+- Scripts exit by themselves: hidden, non-interactive, with a timeout; no `-NoExit`, `Read-Host` or `pause`. Delete your own temporary files and dumps. Deleting anything else needs the owner's OK.
+- Scratch folders, private build copies and raw bench output live beside the checkout, never in it.
 
-**Build times.** A full build is a few minutes; most lost time is a finished build nobody noticed.
-- Run builds and tests in the foreground (give the command a 10 minute timeout), not as a background task you walk away from.
-- Hold the lock only while compiling and delete it straight afterwards.
-- Do not run `cargo test --release`: the release profile links with fat LTO. Test with the default profile.
-- Reuse `<repo>/target/omega-runner/cargo` as `CARGO_TARGET_DIR` for release builds; a new target folder starts cold.
-- Do not change LTO or codegen settings to save time: that changes what ships.
+## Builds and benches
 
-**Benchmarks.**
-- Run one only with the owner's okay (their own message, or one the coordinator cites; another agent's note is not an okay) or when the task is explicitly a benchmark. Keep runs short (about 4 runs of 4 minutes) and use the same save, camera route, resolution and cache state for every run being compared.
-- Run-to-run noise on the owner's PC is about 15 %: do not claim a gain from one run. Use at least three runs per setting, a fixed route, or counters that do not depend on timing. Flicker counts from base-frame strips are even noisier.
-- See HANDOFF.md section 4 and 5 and the [performance results](docs/performance.md) for building, switches and where results land. Set `OMEGA_START_MENU=0` so a scripted run does not stick on a menu.
-- Every script you run must exit by itself: hidden, non-interactive, with a timeout; no `-NoExit`, `Read-Host` or `pause`. Delete your own temporary files and dumps. Deleting anything else needs the owner's OK.
+- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. `.\Build-Omega.ps1` builds and installs the runner and the launcher and creates `Omega VI Launcher.lnk` (`-ShortcutDirectory` for an existing install root).
+- Run builds and tests in the foreground with a 10 minute timeout. Reuse `<repo>/target/omega-runner/cargo` as `CARGO_TARGET_DIR` for release builds. No `cargo test --release` (fat LTO); test with the default profile. Do not change LTO or codegen settings to save time.
+- Bench only with the owner's okay (their own message, or one the coordinator cites) or when the task is explicitly a benchmark: about 4 runs of 4 minutes, same save, camera route, resolution and cache state, `OMEGA_START_MENU=0`. Noise is about 15 %: use at least three runs per setting, a fixed route, or counters that do not depend on timing.
+- Report gameplay FPS separately from menu FPS and frame-generation output. Record frame time, draw drops, pipeline backlog, memory and transfer costs when available. Compare a stationary interior view and a camera pan for lighting, reflections or streaming. For rendering work start with Series S at 1080p, ray tracing off, unless the task asks for another profile. Verify the console and effective settings in the play log first.
 
-**Commits.**
-- Commit directly to `Main` with no pull requests. Fetch before you start and before you push; if the remote moved, integrate it and retry. Never rewrite pushed commits. Stage explicit paths only (several agents share one checkout; never `git commit -a` or a bare `git stash`). Use the checkout's configured git identity.
-- Run `cargo run -q --offline -p xtask -- policy --staged` before each commit; CI runs it too and its allowlist rejects new file types.
-- End each commit message with your own co-author line. Do not put game files, captures or raw logs in the repository.
-- Do not push a runner change that has not been built and at least run in a short test, and give every experimental behaviour an off switch.
-- The runner (Runner NG) source is `runner/source/`: edit those files and commit them; there are no patch files. Run `scripts/tests/Test-RunnerBuild.ps1` after changing the manifest, the builder or the launcher's renamed settings. Do not put the upstream project's name in new file, script, setting or UI names; credits go in the README. A ported change names its origin in the commit message. See [Runner build](docs/runner-build.md).
+## Commits
 
-**Documents.** Record every diagnosis or verification in `docs/current-issues.md` and every measurement in `docs/performance.md`. Keep all markdown files in the repository free of personal names and machine names: say "the owner" or "the user", and use `<repo>` or `<locks>` for paths, as above.
+- Commit to `Main` with no pull requests; use a separate branch or worktree for concurrent edits. Fetch before you start and before you push, and check `git status` and `git worktree list`. If the remote moved, review and integrate it. Never rewrite pushed commits.
+- One coherent change per commit. Stage explicit paths: several agents share the checkout, so never `git commit -a` or a bare `git stash`. Use the configured git identity and end the message with your own co-author line.
+- Run `cargo run -q --offline -p xtask -- policy --staged` before each commit. CI runs it too, and its allowlist rejects new file types.
+- Do not push a runner change that has not been built and at least run in a short test. Give every experimental behaviour an off switch.
+- Edit the runner in `runner/source/`; there are no patch files. Run `scripts/tests/Test-RunnerBuild.ps1` after changing the manifest, the builder or the launcher's renamed settings. Keep the upstream project's name out of new file, script, setting and UI names; credits go in the README. A ported change names its origin in the commit message.
+- Follow [the asset policy](docs/asset-policy.md): game files, extracted shaders, saves, captures and raw logs stay outside the repository. Summary metrics and synthetic tests belong in it.
+- No Stable release without the owner's own OK.
+
+## Notes
+
+- Record each diagnosis or verification in `docs/current-issues.md` and each measurement in `docs/performance.md`, in the same change. Keep an entry short: symptom, cause, switch, what is left to check. Remove an issue once verified and leave the evidence with the test notes. When you stop, write where and how to resume in the same push.
+- The repository is public: no personal or machine names. Say "the owner" or "the user", and `<repo>` or `<locks>` for paths.
+- Report briefly and plainly. Do the whole job and check it.
+
+## Storage
+
+Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega-RunnerNG`, saves in `data`, runner settings and logs in `darner` (an older runner's name). The launcher moves older folders there on its first start, as `scripts\Move-OmegaStorage.ps1` does; an old folder is renamed `*.moved-to-Omega-<time>` when the new place was in use. Settings → Folders → **Storage location** moves everything elsewhere and leaves a junction, so paths stay the same.
+
+If an old install still keeps a `data` folder under its install root, tell the user it needs to migrate. Close the game normally before copying saves, run `.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'` (it preserves existing files), verify the new location before launching, and keep the old folder as a backup.
 
 ## Release versions
 
@@ -66,59 +73,3 @@ Verify that the old cache misses under the new runner. Keep this revision
 for compatible changes, launcher-only changes, and optional shader switches
 that the update leaves off. The installer uses it to offer Warm-up after an
 incompatible update.
-
-## Build and run
-
-- Install the pinned Rust toolchain via rustup, Visual Studio C++ Build Tools with a Windows SDK, and the .NET 10 SDK. From the checkout root, run `.\Build-Omega.ps1` to build and install the runner from `runner/source` (see [Runner build](docs/runner-build.md)) and the launcher, and create `Omega VI Launcher.lnk`. Use `-ShortcutDirectory` for an existing install root.
-- The launcher's **Warm-up** page compiles shaders into the runner's cache before launch. Verify the console and effective settings in the runner's play log before comparing runs.
-
-## Series S renderer checklist
-
-Start with the shader cache reset. Work through one unchecked item at a time and keep related changes in separate commits. Check an item off only after it meets the verification condition on the Series S NVIDIA profile. Record the build and test result in docs/performance.md. Keep the item open if the fix is partial, uses a workaround, or has only passed shader compilation.
-
-- [x] **Clean shader preload.** Clear the old runner's generated caches and run the NVIDIA preloader from empty storage. Check the final shader counts, classify every failure and check the first warmed gameplay run.
-- [ ] **Wave32 translation.** Classify shader containers by stage and count all unique programs the Series S profile can dispatch. Verify every required shader translates, creates a host pipeline and runs without unexpected drops on NVIDIA.
-- [ ] **Stable Wave64 on NVIDIA.** Validate the 64-lane programs translated for NVIDIA 32-lane hardware, including shared-memory initialization, cross-wave synchronization and repeated scene transitions. Check waves, spray and underwater rendering.
-- [ ] **Water and shoreline.** Eliminate tiled squares and sudden color changes near boats, docks, open water and puddles with water lighting enabled. Check the same beach inland and along the shore for sand turning black, disappearing or triggering water and splash effects.
-- [ ] **Flickering and corruption.** Test camera pans and stationary views at the porch, around foliage and during low-altitude flight. Eliminate flashing colors, bottom-of-screen corruption and intermittent green or black materials on vehicles and props. Drive the
-  same route toward the black buildings and check roads and facades across
-  changes in detail and texture residency. Recheck Jason's head, legs and
-  full body, dark boats, green props and vehicles, and flashes across the
-  map in a long session that reaches the local memory budget.
-- [ ] **Road signs.** Match the original colors and markings at a fixed view and during an approach, including transitions between mip levels or levels of detail. Verify the same signs in daylight and at night.
-- [ ] **Reflections and indoor lighting.** Verify the game's reflection path accounts for building geometry, including walls and ceilings. Render reflections at the scene's full resolution and verify that floors, glass, bottles and the aquarium stay stable and free of visible noise during a pan. Check that daylight through windows and indoor lamps illuminate the room correctly without blowing out glass or making it look like it emits light. Compare the same materials outdoors and test day and night. At Jason's house
-  check the player's shading at wall edges and compare indoor smoke under
-  daytime and nighttime lighting.
-- [ ] **Stable 30 base FPS.** Measure frame times with frame generation off. Run the same warmed Series S 1080p scenes after each optimization, including the interior, the dock, the beach and flight. Meet the 33.3 ms frame budget in gameplay and report spikes, GPU time, submission preparation, transfers, residency and pipeline drops. Log menu FPS separately.
-
-## Foxhound integration checklist
-
-Keep the Omega VI Launcher and retain the existing implementation where a
-matched visual or performance check shows it works better. Record the
-upstream revision and credit the authors of each port. Compare the same
-checkpoint, camera, graphics settings and warm cache with Frame Generation
-off for base frame-rate measurements.
-
-- [ ] Compare and port the indirect-light and reflection fixes, including
-  screen-probe activation, finite-value handling and indoor glass. Also
-  compare indirect GPU submission separately. Test the house from both
-  reported angles and retest the magenta streaks on wings and roofs.
-- [ ] Compare the Foxhound texture, material-bake, Wave32 water, residency
-  and submission changes. Retest green vehicles over time, cloth shading,
-  long sessions and cutscene spikes.
-- [ ] Verify Foxhound's Series X profiles at 1440p native, 1080p to 1440p
-  and stock 4K. Check game HUD, map reticle, screen edges and actual scene
-  dimensions.
-- [x] Add Foxhound-style launcher controls for FPS, cache and SDK folders,
-  VRAM budget, texture detail and recommended settings.
-- [ ] **First-launch shader preparation.** After a valid game install is
-  selected, prepare shaders on the first launch for each runner version,
-  game build, and set of shader-affecting options. Reuse the runner's
-  pretranslator, pipeline compiler, and cache validation. Reuse the manual
-  Prepare shaders action for the selected profile. Show a Getting ready dialog with progress
-  and Cancel, reuse valid caches, and allow retry after failure or cancellation.
-  Verify cold and warm launches, cache invalidation, and cancellation before
-  checking off this item. Schedule after the current renderer fixes.
-- [ ] **Player profiles.** Deferred until the renderer work is stable.
-  Support up to four local profiles with separate saves and settings, with
-  the current saves assigned to the first profile.

@@ -81,6 +81,11 @@ before moving the pin.
   a fixed folder, because the runner's pipeline list depends on the path.
 - The run has its own data folder, emptied each time, with a copy of the game's
   own settings, and its own copy of `settings.ini`. The player's files are only read.
+- **Settings** is **Current settings** (the player's own, copied) or **PortWatch**: PortWatch
+  Lab's rule (Series X, 1440p upscaled to 4K on Quality, ray tracing on), with the title's
+  quality settings at their defaults, the game starting without the player's `settings.xml`,
+  and on NVIDIA DLSS with Ray Reconstruction and raw reflections. The pins are in
+  `VirageRun.PortWatchChanges`; check the rule again before changing them.
 - Frame generation is always off. **Remove frame limits** also turns VSync, frame
   pacing and the frame-rate cap off.
 - VIrage closes the game. Only a result its verifier accepts, from the chosen
@@ -231,8 +236,7 @@ reached; Stable has one from v1.7.0 on.
 
 New profiles load Kerosene only in Sandbox when it is installed. Other
 optional mods start off. Use Mods to turn on custom mods and multiplayer.
-Built-in SafeExit and the offline simulation adjustment are opt-in in
-launcher Settings. Explicit stored settings take precedence.
+The offline simulation adjustment is opt-in in launcher Settings. Explicit stored settings take precedence.
 
 The owner still needs to verify the menu caption and mode-specific loading
 in gameplay. The clean-machine source fallback still needs one run on a
@@ -308,9 +312,10 @@ search sits below the tabs.
 The built-in presets are Max FPS, Performance, Balanced and Quality. Omega FPS
 and Omega Quality (Experimental) were removed in 3.0.1; a player who had one
 selected keeps those settings and sees Current settings. A new installation
-with a compatible runner still gets what Omega FPS applied (the title's
-automatic reflection settings, and Omega's reflection tuning, Ray
-Reconstruction and Neural Rendering off), recorded as `default`. Existing
+with a compatible runner gets the title's automatic reflection settings and
+Neural Rendering off, recorded as `default`; on an RTX card also Raw
+reflections, Ray Reconstruction and Omega's tuning on, elsewhere those off.
+Existing
 choices and saved presets are kept. Applying a preset requires the game to be
 closed.
 
@@ -319,10 +324,23 @@ After selecting a built-in tier, **Restore custom settings** uses
 edited independently after the preset and skips absent catalog rows.
 Check both Home and Settings across a restart.
 
-Quality also sets the reflection tuning with its longer history, a history
-length of 2, the chrome bias at 0.6 and Ray Reconstruction on (23 December, not
-yet judged in game; Ray Reconstruction costs frame rate). Choosing another
-built-in preset after Quality puts those back to off.
+Since 30 December (`Web/PicturePresets.cs`), on RTX cards Performance, Balanced
+and Quality set Raw reflections, Ray Reconstruction and Omega's tuning on, and
+Max FPS sets them off. PS5 Pro sets Raw reflections on too. The tuning is two groups:
+
+- the filter tuning: reflection tuning, longer history, history length 2 and
+  chrome bias 0.6. The runner leaves it out while Raw reflections run, so it
+  acts only when they are off;
+- Omega graphics defaults: water reflections at 2048x1024, Medium sun shadows,
+  Medium global illumination and two screen-space samples, each only where the
+  player's own row is on Default.
+
+The runner's own default for `raw_reflections` stays off: the launcher writes
+the choice into the settings file F1 reads. Nothing is migrated: someone on an
+older Balanced sees Current settings until they choose it again. Other cards
+keep the earlier behaviour, where only Quality sets the filter tuning and Ray
+Reconstruction and the next built-in preset puts them back to off. The frame
+rate of the new presets has not been measured.
 
 The launcher follows the runner's CPU-based recording-thread default unless
 the player selects a fixed count in Advanced. Select 8 to reproduce the old
@@ -358,7 +376,8 @@ that search sits below the subtabs. No game was launched.
 
 PS5 Pro is a third choice beside Series X and Series S on Home, not a quality
 preset. `Web/Backend.ProMode.cs` writes its list of graphics settings on top
-of Series X, plus Ray Reconstruction and Reflex Boost on NVIDIA cards. The
+of Series X, plus Ray Reconstruction and Reflex Boost on NVIDIA cards and Raw
+reflections on RTX ones. The
 player's earlier values are kept in `ps5-pro-restore.json` beside the profile's
 settings; leaving PS5 Pro puts back each row that still holds the PS5 Pro
 value. The confirmation names the extra video memory (about 1.1 GB, an upstream
