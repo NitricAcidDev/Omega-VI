@@ -394,6 +394,31 @@ fn poll_with_pad_ids(s: &mut State, held: u32, anything: bool, raw_vks: &[u8], i
     poll(s, held, anything, raw_vks)
 }
 
+/// The menu sound for newly `pressed` actions: move (1), select (2) or back (3).
+fn cue(open: bool, pressed: u32) -> Option<u8> {
+    if pressed & TOGGLE != 0 {
+        Some(if open { 3 } else { 2 })
+    } else if !open {
+        None
+    } else if pressed & BACK != 0 {
+        Some(3)
+    } else if pressed & CONFIRM != 0 {
+        Some(2)
+    } else {
+        (pressed & (UP | DOWN | LEFT | RIGHT | PREV_PAGE | NEXT_PAGE) != 0).then_some(1)
+    }
+}
+
+#[test]
+fn menu_presses_have_sounds() {
+    assert_eq!(cue(false, DOWN), None);
+    assert_eq!(cue(false, TOGGLE), Some(2));
+    assert_eq!(cue(true, TOGGLE), Some(3));
+    assert_eq!(cue(true, DOWN), Some(1));
+    assert_eq!(cue(true, CONFIRM), Some(2));
+    assert_eq!(cue(true, BACK), Some(3));
+}
+
 fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
     // Switching between Escape and B without releasing both is still one
     // Back action, but a different button must not prolong the closing press.
@@ -403,6 +428,9 @@ fn poll(s: &mut State, held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         pressed |= BACK;
     }
     s.menu.held = held;
+    if let Some(sound) = cue(s.menu.open, pressed) {
+        crate::menu_sounds::request(sound);
+    }
 
     // F10 is reserved even while waiting for Enter/A to go up or capturing
     // a new binding. Neither a stuck key nor a simultaneous click can trap it.

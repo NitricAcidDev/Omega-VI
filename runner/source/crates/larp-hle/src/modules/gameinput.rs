@@ -1088,6 +1088,7 @@ fn menu_input(
 ) -> (Option<PadState>, Vec<KeyState>, u32) {
     poll_vi_mp();
     let held = menu_held(&pad, &keys, back.held, menu_key, chord);
+    crate::menu_sounds::note_input(held);
     let anything = !keys.is_empty() || pad.pressed();
     let raw_vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     let (settings_took_input, closing) = crate::settings::input_with_pad_ids(held, anything, &raw_vks, back.ids);

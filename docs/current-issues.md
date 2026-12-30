@@ -1,13 +1,14 @@
 # Omega VI current issues
 
-## Start menu sounds (30 December)
+## Menu sounds (30 December)
 
-The title plays them itself with its sound set script calls; Omega reads and ships no audio. Off
-unless `%LOCALAPPDATA%\Omega\menu-sounds.txt` exists (`record`, or four hashes: set, move,
-select, back). Branch `menu-sounds` is not compiled. Unknown: which set and sounds are menu ones,
-whether the title's update thread and audio are up behind the start menu, and whether the calls
-work without a script running. Needs the pad-emulation keyboard layer on (it owns the hook).
-Left: build, tests, policy check, record run, listen run, then the F1 menu.
+The title plays them itself with its sound set script calls; Omega reads and ships no audio, only
+hashes (`DEFAULTS` in `larp-hle/src/menu_sounds.rs`, still empty). Used by the start menu and the F1
+menu (buttons and keys; not mouse clicks or held repeat). `menu-sounds.txt` in `%LOCALAPPDATA%\Omega`:
+`record` logs the title's plays during normal play (no calls are made), four hashes play them;
+`OMEGA_MENU_SOUNDS=0` turns all off. Needs the pad-emulation keyboard layer (it owns the hook).
+Branch `menu-sounds` is not compiled. Unknown: which sounds are menu ones, and whether the calls
+work behind the start menu. Left: build, tests, policy check, record run, set `DEFAULTS`, listen.
 
 ## Crashes after hours of play, and on focus changes with frame generation (30 December)
 
