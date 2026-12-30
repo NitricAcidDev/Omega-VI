@@ -212,8 +212,6 @@ pub(super) fn mark_boot_on(
     payload[7] = camera.projection[1][1].to_bits();
     payload[11] = camera.projection[3][2].to_bits();
     payload[12] = camera.projection[2][2].to_bits();
-    // (Of the water's mirror; the distances go by the turn alone.)
-    payload[13..16].copy_from_slice(&camera.position.map(f32::to_bits));
     unsafe { native.ResourceBarrier(&[transition(stamp, common, dest)]) };
     unsafe {
         native.ResourceBarrier(&[transition(clock, common, source)]);

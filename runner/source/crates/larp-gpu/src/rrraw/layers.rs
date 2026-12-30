@@ -179,29 +179,19 @@ pub(super) fn bindings<'a>(
     ))
 }
 
-pub(super) const SOURCE: &str = r#"
-cbuffer Set : register(b0) {
-    uint2 extent;
-    uint count;
-    uint flags;
-    float brightest_allowed;
-};
-Texture2D<float4> samples : register(t0);
-Texture2D<uint> owners : register(t1);
-RWTexture2D<uint> lit : register(u0);
-RWTexture2D<uint> second_lit : register(u1);
-
-[RootSignature(RS)]
-[numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID) {
-    RAW_GATE
-    if (any(id.xy >= extent)) return;
-
-    uint word = owners[id.xy];
+/// The light of a pixel's own ray, for a shader with the constants and the first two textures of [`SOURCE`].
+macro_rules! own_ray {
+    () => {
+        r#"
+// Limited and weighted. False: the pixel has no ray to show.
+bool own_ray(int2 p, out float3 color) {
+    color = 0.0;
+    if (any(p < 0) || any(p >= int2(extent))) return false;
+    uint word = owners[p];
     bool filled = (word & (1u << 29u)) != 0u;
-    if (word == 0xffffffffu || (filled && count == 0u && (flags & 1u) != 0u)) return;
+    if (word == 0xffffffffu || (filled && count == 0u && (flags & 1u) != 0u)) return false;
 
-    float3 color = samples[id.xy].rgb;
+    color = samples[p].rgb;
     // Not a number: none. Too bright (the sky around the sun): held at the limit in its own
     // colour. Dropping it, as upstream does, leaves a dark disc around the sun on water.
     if (!all(color > -65000.0)) color = 0.0;
@@ -224,13 +214,44 @@ void main(uint3 id : SV_DispatchThreadID) {
     color *= scale;
     float peak = max(color.r, max(color.g, color.b));
     if (scale > 1.0 && peak > 24.0) color *= 24.0 / peak;
-    color.r = (flags & 2u) != 0u ? color.r * tint_scale(flags) : color.r;
-
-    uint packed = pack_title_rgb9e5(color);
-    lit[id.xy] = packed;
-    if ((flags & 4u) != 0u) second_lit[id.xy] = packed;
+    return true;
 }
-"#;
+
+void show(uint2 p, float3 color) {
+    color.r = (flags & 2u) != 0u ? color.r * tint_scale(flags) : color.r;
+    uint packed = pack_title_rgb9e5(color);
+    lit[p] = packed;
+    if ((flags & 4u) != 0u) second_lit[p] = packed;
+}
+"#
+    };
+}
+pub(super) use own_ray;
+
+pub(super) const SOURCE: &str = concat!(
+    r#"
+cbuffer Set : register(b0) {
+    uint2 extent;
+    uint count;
+    uint flags;
+    float brightest_allowed;
+};
+Texture2D<float4> samples : register(t0);
+Texture2D<uint> owners : register(t1);
+RWTexture2D<uint> lit : register(u0);
+RWTexture2D<uint> second_lit : register(u1);
+"#,
+    own_ray!(),
+    r#"
+[RootSignature(RS)]
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+    RAW_GATE
+    float3 color;
+    if (own_ray(int2(id.xy), color)) show(id.xy, color);
+}
+"#
+);
 
 #[cfg(test)]
 mod tests {
@@ -245,11 +266,9 @@ mod tests {
         let sentinel = 0xdeadbeef;
         let mut f = Fixture::new();
         let pass = f.pass(ROOT, PACKING, SOURCE);
-        let unguarded = f.pass(
-            ROOT,
-            PACKING,
-            &SOURCE.replace("    if (any(id.xy >= extent)) return;", ""),
-        );
+        let open = SOURCE.replace("    if (any(p < 0) || any(p >= int2(extent))) return false;\n", "");
+        assert_ne!(open, SOURCE);
+        let unguarded = f.pass(ROOT, PACKING, &open);
         let color = f.texture(
             alloc,
             DXGI_FORMAT_R11G11B10_FLOAT,

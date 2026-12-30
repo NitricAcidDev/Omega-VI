@@ -3280,6 +3280,8 @@ pub(crate) mod offline {
         pub specular: &'a ID3D12Resource,
         pub normals: &'a ID3D12Resource,
         pub hit: &'a ID3D12Resource,
+        /// How what is mirrored moves, where that is told.
+        pub mirrored: Option<&'a ID3D12Resource>,
         pub camera: crate::rrraw::hit::Camera,
     }
 
@@ -3326,6 +3328,7 @@ pub(crate) mod offline {
             map.set_resource(c"DLSS.Input.SpecularAlbedo", frame.specular.as_raw());
             map.set_resource(c"GBuffer.Normals", frame.normals.as_raw());
             map.set_resource(c"DLSSD.SpecularHitDistance", frame.hit.as_raw());
+            map.set_resource(c"GBuffer.SpecularMvec", frame.mirrored.map_or(std::ptr::null_mut(), Interface::as_raw));
             map.set_pointer(c"WorldToViewMatrix", to_view.as_ptr().cast());
             map.set_pointer(c"ViewToClipMatrix", to_clip.as_ptr().cast());
             // SAFETY: an open list, a live feature, and textures that outlive the call and its list.

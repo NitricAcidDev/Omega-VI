@@ -313,7 +313,7 @@ fn bindings<'a>(
 }
 
 const SLOTS: usize = 256;
-const STRIDE: usize = 12;
+const STRIDE: usize = 13;
 pub(super) const GUIDES_READ: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATES(
     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0,
 );
@@ -1671,6 +1671,19 @@ pub(super) mod tests {
             // (A test may drop it before the list has run.)
             self.uploads.push(texture.clone());
             texture
+        }
+
+        /// A buffer with `data`, which any pass may read.
+        pub(in super::super) fn upload(&mut self, data: &[u8]) -> ID3D12Resource {
+            let buffer = self.buffer(D3D12_HEAP_TYPE_UPLOAD, data.len() as u64, D3D12_RESOURCE_STATE_GENERIC_READ);
+            unsafe {
+                let mut ptr = std::ptr::null_mut();
+                buffer.Map(0, None, Some(&mut ptr)).unwrap();
+                std::ptr::copy_nonoverlapping(data.as_ptr(), ptr.cast::<u8>(), data.len());
+                buffer.Unmap(0, None);
+            }
+            self.uploads.push(buffer.clone());
+            buffer
         }
 
         pub(in super::super) fn readback_buffer(&self, bytes: u64) -> ID3D12Resource {
