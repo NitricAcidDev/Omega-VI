@@ -229,7 +229,7 @@ const RUNTIME_ONLY: &[&str] = &[
     "LARP_PLACE_MOVE", "LARP_COPY_ADMIT_RESERVE_MB", "LARP_COPY_SLAB_BUDGET", "LARP_COPY_SLAB_BINS", "LARP_COPY_SLAB_REUSE",
     "LARP_BIND_SPARE_TRIM", "LARP_IDLE_INDIRECT_CAP_MB",
     "LARP_ASYNC_CLOSE", "LARP_CBV_SCRATCH_REUSE", "LARP_SECONDARY_MIP_BIAS",
-    // Changes pipelines, but so does the settings file: `Parts::aniso16` has the outcome.
+    // Changes pipelines, but so does the settings file: `Parts::aniso` has the outcome.
     "LARP_ANISO_16",
     // Three switches in a table of the title's (`apps/larp`, `gi_ultra`); no shader changes.
     "LARP_FULL_REFLECTIONS",
@@ -955,9 +955,9 @@ struct Parts {
     /// What the static samplers' places in a name are this run
     /// (`super::samplers::identity`): the list's, none, or this run's own.
     samplers: &'static [u8],
-    /// Whether the static samplers filter at 16x (`crate::sampler::aniso16`):
+    /// The level the static samplers filter at (`crate::sampler::aniso_mark`):
     /// asked by the settings file or the environment.
-    aniso16: bool,
+    aniso: u8,
     /// The loaded D3D12 runtime's modules: path and bytes.
     modules: [Vec<u8>; 2],
     /// The `LARP_` and `VKD3D_` variables that may change a description.
@@ -980,7 +980,7 @@ impl Parts {
         part(&[u8::from(self.diagnostics)]);
         part(&self.replacements);
         part(self.samplers);
-        part(&[u8::from(self.aniso16)]);
+        part(&[self.aniso]);
         for module in &self.modules {
             part(module);
         }
@@ -1016,7 +1016,7 @@ fn identity_now(dir: &Path) -> Option<[u8; IDENTITY]> {
         replacements: crate::shader_replace::identity(),
         // After the host is made: its device primes the samplers.
         samplers: super::samplers::identity(),
-        aniso16: crate::sampler::aniso16(),
+        aniso: crate::sampler::sampler_pipeline_mark(),
         modules: [module("d3d12.dll"), module("D3D12Core.dll")],
         env: blob_env(std::env::vars_os()),
     };
@@ -1263,7 +1263,7 @@ mod tests {
             diagnostics: false,
             replacements: [3; 32],
             samplers: b"title places",
-            aniso16: true,
+            aniso: 1,
             modules: [b"d3d12.dll: C:/w/d3d12.dll".to_vec(), b"D3D12Core.dll: not loaded".to_vec()],
             env: vec![(b"LARP_X".to_vec(), b"1".to_vec())],
         }
@@ -1285,7 +1285,7 @@ mod tests {
     #[test]
     fn every_part_changes_the_identity() {
         type Flip = fn(&mut Parts);
-        let flips: [(&str, Flip); 17] = [
+        let flips: [(&str, Flip); 18] = [
             ("dir", |p| p.dir.push(b'2')),
             ("exe", |p| p.exe[31] ^= 1),
             ("translation settings", |p| p.translation[0] ^= 1),
@@ -1297,7 +1297,8 @@ mod tests {
             ("replacements", |p| p.replacements[5] ^= 1),
             ("samplers refused", |p| p.samplers = b"this run's places"),
             ("samplers unordered", |p| p.samplers = b"unordered"),
-            ("the title's own anisotropy", |p| p.aniso16 = false),
+            ("the title's own anisotropy", |p| p.aniso = 0),
+            ("another anisotropy", |p| p.aniso = 8),
             ("d3d12", |p| p.modules[0].push(b'!')),
             ("d3d12core", |p| p.modules[1] = b"D3D12Core.dll: C:/w/D3D12Core.dll".to_vec()),
             ("env value", |p| p.env[0].1 = b"2".to_vec()),

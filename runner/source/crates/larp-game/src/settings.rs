@@ -93,9 +93,12 @@ pub enum Target {
     /// upscaler is used (`larp_gpu::ask_texture_sharpness`): 0 all of it
     /// (default), 1 one level softer, 2 none.
     TextureSharpness,
-    /// Whether the title's anisotropic samplers filter at 16x
-    /// (`larp_gpu::ask_aniso16`): 0 at its own level, 1 at 16x (default).
+    /// The level the title's anisotropic samplers filter at
+    /// (`larp_gpu::ask_aniso`): 0 its own, 1 none, else the level (16 default).
     AnisotropicFiltering,
+    /// Whether material textures the title filters without anisotropy get it
+    /// too (`larp_gpu::ask_texture_filtering`): 0 no (default), 1 yes.
+    TextureFiltering,
     /// Whether reflections are traced on the full grid at every quality level, as the
     /// title's Ultra does (`apps/larp`, `gi_ultra`): 0 the level's own, 1 the full grid.
     FullReflections,
@@ -194,7 +197,8 @@ impl Target {
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
             Target::TextureSharpness => Some("soft"),
-            Target::AnisotropicFiltering => Some("on"),
+            Target::AnisotropicFiltering => Some("16x"),
+            Target::TextureFiltering => Some("game"),
             Target::FullReflections => Some("on"),
             Target::RawReflections => Some("off"),
             Target::FirstPerson => Some("off"),
@@ -269,6 +273,7 @@ impl Target {
             | Target::TextureDetail
             | Target::TextureSharpness
             | Target::AnisotropicFiltering
+            | Target::TextureFiltering
             | Target::FullReflections
             | Target::RawReflections
             | Target::FirstPerson
@@ -593,6 +598,13 @@ impl Setting {
                 "pgdn" | "page down" => "pagedown",
                 "scrlk" | "scroll lock" => "scrolllock",
                 "prtsc" | "print screen" => "printscreen",
+                _ => value,
+            }
+        } else if self.target == Target::AnisotropicFiltering {
+            // The words from when it was 16x or the title's own level only.
+            match value.to_ascii_lowercase().as_str() {
+                "on" | "true" | "yes" | "1" => "16x",
+                "off" | "false" | "no" | "0" => "game",
                 _ => value,
             }
         } else {
@@ -1256,12 +1268,22 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "anisotropic_filtering",
         page: Page::Picture,
-        label: "16x anisotropic filtering",
-        about: "Keeps roads, floors and walls sharp when seen at a low angle. Off uses the title's own, lower levels. A change prepares some pipelines again.",
+        label: "Anisotropic filtering",
+        about: "Keeps roads, floors and walls sharp when seen at a low angle. 16x (default) is the sharpest, none the blurriest, game the title's own 2x to 8x. A change prepares some pipelines again.",
         target: Target::AnisotropicFiltering,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        choices: &[c("none", 1.0), c("2x", 2.0), c("4x", 4.0), c("8x", 8.0), c("16x", 16.0), c("game", 0.0)],
         when: When::Start("the title's samplers and pipelines are made with it"),
         env: Some("LARP_ANISO_16"),
+    },
+    Setting {
+        key: "texture_filtering",
+        page: Page::Picture,
+        label: "Texture filtering",
+        about: "High also gives anisotropic filtering to surface textures the title filters more simply, at the level above. New: may shimmer or cost some FPS. Game (default) keeps the title's choice.",
+        target: Target::TextureFiltering,
+        choices: &[c("game", 0.0), c("high", 1.0)],
+        when: When::Start("the title's samplers are made with it once, at start"),
+        env: Some("OMEGA_TEXTURE_FILTERING"),
     },
     Setting {
         key: "full_reflections",

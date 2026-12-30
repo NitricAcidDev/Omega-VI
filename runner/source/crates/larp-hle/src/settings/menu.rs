@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use larp_game::settings::{Page, Target, When};
 use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
+use larp_gpu::playtest::Switch;
 
 use crate::modules::gameinput::mnk;
 use crate::vehicle::AutoCenterMode;
@@ -73,6 +74,7 @@ const CONTROLS_PAGE: usize = 8;
 /// The controller's options and what each of its buttons presses.
 const DUALSENSE_PAGE: usize = 14;
 const PAGE_COUNT: usize = TABS.len();
+const ADVANCED_PAGE: usize = 13;
 /// The pages as the menu shows them: as they are numbered.
 pub(super) const PAGE_ORDER: [usize; PAGE_COUNT] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
@@ -270,7 +272,36 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
     (0..s.opts.len())
         .filter(|&i| option_page(s.opts[i].def) == page && !s.opts[i].def.ini_only() && s.opts[i].def.key != "desired_fps")
         .chain(launcher_rows::on(page).map(|i| s.opts.len() + i))
+        .chain((0..live_switches(page).len()).map(|i| s.opts.len() + launcher_rows::ROWS.len() + i))
         .collect()
+}
+
+/// The switches that can be set while the game runs (`crate::live`), on the Advanced page after the
+/// launcher's rows.
+fn live_switches(page: usize) -> Vec<Switch> {
+    if page == ADVANCED_PAGE && crate::live::enabled() { larp_gpu::playtest::switches() } else { Vec::new() }
+}
+
+fn switch_text(switch: &Switch) -> &'static str {
+    match (switch.held, switch.rest) {
+        (Some(true), _) => "on",
+        (Some(false), _) => "off",
+        (None, true) => "default (on)",
+        (None, false) => "default (off)",
+    }
+}
+
+fn switch_about(switch: &Switch) -> String {
+    format!("Test switch, for comparing with and without. Changes at once and lasts until the game closes ({}).", switch.variable)
+}
+
+/// Default, off, on, and round again.
+fn next_side(held: Option<bool>, forward: bool) -> Option<bool> {
+    match (held, forward) {
+        (None, true) | (Some(true), false) => Some(false),
+        (Some(false), true) | (None, false) => Some(true),
+        (Some(true), true) | (Some(false), false) => None,
+    }
 }
 
 fn index(pick: Pick) -> usize {
@@ -939,7 +970,15 @@ fn act_on(s: &mut State, act: u32) {
         } else if act & (PREV_PAGE | NEXT_PAGE) != 0 {
             s.menu.page = next_page(page, act & NEXT_PAGE != 0);
         } else if act & (LEFT | RIGHT) != 0 {
-            change_launcher(s, o - s.opts.len(), act & RIGHT != 0);
+            let (i, forward) = (o - s.opts.len(), act & RIGHT != 0);
+            if i < launcher_rows::ROWS.len() {
+                change_launcher(s, i, forward);
+            } else {
+                let held = live_switches(page).get(i - launcher_rows::ROWS.len()).map(|w| (w.name, next_side(w.held, forward)));
+                if let Some(Err(error)) = held.map(|(name, side)| crate::live::hold(name, side)) {
+                    s.menu.note = Some(format!("Could not write live-switches.txt ({error})."));
+                }
+            }
         } else if act & BACK != 0 {
             close(s);
             return;
@@ -1410,6 +1449,7 @@ fn show(s: &mut State) {
     let list = on_page(s, page);
     let at = s.menu.cursor[page].min(list.len().saturating_sub(1));
     let top = s.menu.top[page];
+    let switches = live_switches(page);
     let mut rows = Vec::new();
     rows.push(title_bar(page, s.menu.tabs_focused));
     let about_page = TABS[page];
@@ -1427,6 +1467,20 @@ fn show(s: &mut State) {
             continue;
         };
         let selected = !s.menu.tabs_focused && top + slot == at;
+        if let Some(i) = o.checked_sub(s.opts.len() + launcher_rows::ROWS.len()) {
+            let Some(switch) = switches.get(i) else { continue };
+            let (when, tone) = when_text(When::Now);
+            rows.push(row(
+                if selected { Band::Selected } else { Band::Plain },
+                vec![
+                    span(LABEL_AT, format!("Test: {}", switch.name), if selected { Tone::Heading } else { Tone::Text }),
+                    span(VALUE_AT, switch_text(switch), Tone::Value),
+                    span(WHEN_AT, when, tone),
+                    help(&switch_about(switch)),
+                ],
+            ));
+            continue;
+        }
         if o >= s.opts.len() {
             let item = &launcher_rows::ROWS[o - s.opts.len()];
             rows.push(row(
@@ -1477,9 +1531,11 @@ fn show(s: &mut State) {
     }
     rows.push(rule());
     let under = if s.menu.tabs_focused { None } else { list.get(at).copied() };
-    let launcher = under.and_then(|o| o.checked_sub(s.opts.len())).map(|i| &launcher_rows::ROWS[i]);
+    let launcher = under.and_then(|o| o.checked_sub(s.opts.len())).and_then(|i| launcher_rows::ROWS.get(i));
+    let tested = under.and_then(|o| o.checked_sub(s.opts.len() + launcher_rows::ROWS.len())).and_then(|i| switches.get(i));
+    let tested_about = tested.map(switch_about);
     let selected = under.and_then(|o| s.opts.get(o));
-    let mut about = selected.map(|o| o.def.about).or(launcher.map(|r| r.about)).map_or_else(Vec::new, |a| wrap(a, 35));
+    let mut about = selected.map(|o| o.def.about).or(launcher.map(|r| r.about)).or(tested_about.as_deref()).map_or_else(Vec::new, |a| wrap(a, 35));
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
@@ -1502,7 +1558,8 @@ fn show(s: &mut State) {
                 } else {
                     Tone::Later
                 };
-                let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
+                // Also one that `crate::live` gave another value for this run.
+                let running = if o.wanted != o.running && o.queued.is_none() {
                     format!("This run: {}.", o.text(o.running))
                 } else {
                     super::ours_status(o.def)
@@ -1510,6 +1567,7 @@ fn show(s: &mut State) {
                 (file::when(when), tone, running)
             }
         },
+        None if tested.is_some() => ("Applies at once, for this run.".to_owned(), Tone::Now, String::new()),
         None if launcher.is_some() => ("Applies at the next start.".to_owned(), Tone::Later, String::new()),
         None => (String::new(), Tone::Dim, String::new()),
     };
@@ -1987,6 +2045,19 @@ mod tests {
         assert_eq!(text(over), if on { "off" } else { "on" });
         opt.wanted = Some(over);
         assert_eq!(switch(&opt).unwrap().0, !on);
+    }
+
+    #[test]
+    fn omega_a_test_switch_goes_round_its_three_sides() {
+        for forward in [true, false] {
+            let mut held = None;
+            let sides = [(); 3].map(|()| {
+                held = next_side(held, forward);
+                held
+            });
+            assert_eq!(sides, if forward { [Some(false), Some(true), None] } else { [Some(true), Some(false), None] });
+        }
+        assert_eq!(TABS[ADVANCED_PAGE], "Advanced");
     }
 
     #[test]

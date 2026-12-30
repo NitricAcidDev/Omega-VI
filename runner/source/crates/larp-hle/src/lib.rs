@@ -15,6 +15,7 @@ pub mod beer;
 pub mod discord;
 pub mod firstperson;
 mod host;
+pub mod live;
 pub mod mapmark;
 mod mod_input;
 pub mod modules;

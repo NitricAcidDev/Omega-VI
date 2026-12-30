@@ -212,45 +212,131 @@ fn whole(mode: UpscalerBias, manual: bool, offset: bool) -> bool {
     mode == UpscalerBias::Sharp && !manual && !offset
 }
 
-/// What [`ask_aniso16`] was given last.
-static ASKED_ANISO16: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// The levels of anisotropic filtering that can be asked for. 0 leaves the
+/// title's own (2x to 8x), 1 is none: only the levels of detail are blended.
+const ANISO_LEVELS: [u32; 6] = [0, 1, 2, 4, 8, 16];
 
-/// Chooses whether the title's anisotropic samplers filter at 16x (the
-/// default) or at its own level. Given like [`ask_texture_sharpness`], but read
-/// once with the device: the static samplers are part of the pipelines.
-pub fn ask_aniso16(on: bool) {
-    ASKED_ANISO16.store(on, std::sync::atomic::Ordering::Relaxed);
+/// The level unless another is asked for.
+const DEFAULT_ANISO: u32 = 16;
+
+/// What [`ask_aniso`] was given last.
+static ASKED_ANISO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(DEFAULT_ANISO);
+
+/// Chooses the level the title's anisotropic samplers filter at: 1, 2, 4, 8 or
+/// 16 (the default), or 0 for its own. Given like [`ask_texture_sharpness`], but
+/// read once with the device: the static samplers are part of the pipelines.
+pub fn ask_aniso(level: u32) {
+    let level = if ANISO_LEVELS.contains(&level) { level } else { DEFAULT_ANISO };
+    ASKED_ANISO.store(level, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether this run filters at 16x, logged once.
-pub(crate) fn aniso16() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = ASKED_ANISO16.load(std::sync::atomic::Ordering::Relaxed);
-        tracing::info!(on, "sampler: 16x anisotropic filtering (anisotropic_filtering, LARP_ANISO_16)");
-        on
+/// The level a word of `LARP_ANISO_16` or of the settings file names, with the
+/// words of the time when it was only 16x or the title's own. `None`: no level.
+pub fn parse_aniso(word: &str) -> Option<u32> {
+    match word.trim().to_ascii_lowercase().as_str() {
+        "game" | "0" | "off" | "false" | "no" => Some(0),
+        "none" => Some(1),
+        "2x" => Some(2),
+        "4x" => Some(4),
+        "8x" => Some(8),
+        "16x" | "1" | "on" | "true" | "yes" => Some(16),
+        _ => None,
+    }
+}
+
+/// The level this run filters at, logged once.
+pub(crate) fn aniso() -> u32 {
+    static LEVEL: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        let level = ASKED_ANISO.load(std::sync::atomic::Ordering::Relaxed);
+        tracing::info!(level, "sampler: anisotropic filtering, 0 the title's own (anisotropic_filtering, LARP_ANISO_16)");
+        level
     })
 }
 
-/// The anisotropy of a sampler with this `D3D12_FILTER`, `own` the title's: at
-/// 16x every one that filters anisotropically already, however little. Others
-/// stay as they are: point, linear, comparison, minimum and maximum ones. The
-/// choice of samplers is larp-more-better's.
-pub(crate) fn ratio(filter: u32, own: u32, aniso16: bool) -> u32 {
-    if aniso16 && filter == D3D12_FILTER_ANISOTROPIC.0 as u32 { 16 } else { own }
+/// `level` in the identities of the stored pipelines. The title's own and 16x
+/// keep the numbers from when they were the only two, and so what is stored.
+pub(crate) fn aniso_mark(level: u32) -> u8 {
+    match level {
+        0 => 0,
+        16 => 1,
+        1 => 255,
+        other => other as u8,
+    }
+}
+
+/// The anisotropy of a sampler with this `D3D12_FILTER`, `own` the title's:
+/// `level` for every one that filters anisotropically already, however little.
+/// Others stay as they are: point, linear, comparison, minimum and maximum
+/// ones. The choice of samplers is larp-more-better's.
+pub(crate) fn ratio(filter: u32, own: u32, level: u32) -> u32 {
+    if level != 0 && filter == D3D12_FILTER_ANISOTROPIC.0 as u32 { level } else { own }
 }
 
 /// `desc`, a sampler the title makes while it runs, with the anisotropy asked
 /// for. `pipeline::samplers::asked` does it for the static ones.
 pub(crate) fn filtered(mut desc: D3D12_SAMPLER_DESC) -> D3D12_SAMPLER_DESC {
-    desc.MaxAnisotropy = ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, aniso16());
+    desc.MaxAnisotropy = ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, aniso());
     desc
 }
 
-/// What this run's samplers are made with, as [`ask_texture_sharpness`] and
-/// [`ask_aniso16`] take it. Fixes both for the run, like a first sampler.
-pub fn sampler_options() -> (u32, bool) {
-    (upscaler_bias() as u32, aniso16())
+/// What [`ask_texture_filtering`] was given last.
+static ASKED_HIGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Chooses whether the material textures the title filters without anisotropy
+/// get it too (off by default). Given and read like [`ask_texture_sharpness`].
+pub fn ask_texture_filtering(high: bool) {
+    ASKED_HIGH.store(high, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this run filters every material texture anisotropically, logged once.
+pub fn texture_filtering_high() -> bool {
+    static HIGH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HIGH.get_or_init(|| {
+        let high = ASKED_HIGH.load(std::sync::atomic::Ordering::Relaxed);
+        tracing::info!(high, "sampler: anisotropic filtering for every material texture (texture_filtering, OMEGA_TEXTURE_FILTERING)");
+        high
+    })
+}
+
+/// `desc`, made from the console's `words`, as an anisotropic sampler when it
+/// is a material's and only bilinear or trilinear. The title marks its material
+/// samplers with its upscaler bias in word 12, at every render size; what it
+/// samples for post-processing, tables and shadows has none and stays.
+pub(crate) fn material_filtered(desc: D3D12_SAMPLER_DESC, words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
+    if !texture_filtering_high() {
+        return desc;
+    }
+    let raised = material_at(desc, words, aniso());
+    if raised.Filter != desc.Filter {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| tracing::info!(filter = desc.Filter.0, level = raised.MaxAnisotropy, "sampler: a material sampler without anisotropy gets it"));
+    }
+    raised
+}
+
+fn material_at(mut desc: D3D12_SAMPLER_DESC, words: &[u32; 27], level: u32) -> D3D12_SAMPLER_DESC {
+    let bias = f32::from_bits(words[12]);
+    let linear = desc.Filter == D3D12_FILTER_MIN_MAG_MIP_LINEAR || desc.Filter == D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    if level != 1 && linear && bias.is_finite() && bias < 0.0 && desc.MinLOD < desc.MaxLOD {
+        desc.Filter = D3D12_FILTER_ANISOTROPIC;
+        // The title's own level is not known for these.
+        desc.MaxAnisotropy = if level == 0 { DEFAULT_ANISO } else { level };
+    }
+    desc
+}
+
+/// What this run's samplers are made with: the sharpness as
+/// [`ask_texture_sharpness`] takes it and the level as [`ask_aniso`] does.
+/// Fixes both for the run, like a first sampler.
+pub fn sampler_options() -> (u32, u32) {
+    (upscaler_bias() as u32, aniso())
+}
+
+/// The part of [`sampler_options`] that changes pipelines, for the name of a
+/// record of the pipelines made ([`aniso_mark`]).
+pub fn sampler_pipeline_mark() -> u8 {
+    aniso_mark(aniso())
 }
 
 /// `host` with its static samplers as the title's pipelines are given them, for
@@ -427,13 +513,18 @@ mod tests {
     }
 
     #[test]
-    fn aniso16_raises_what_the_title_filters_anisotropically_and_nothing_else() {
+    fn a_level_is_for_what_the_title_filters_anisotropically_and_nothing_else() {
         let ratios = |desc: D3D12_SAMPLER_DESC| {
-            [false, true].map(|on| ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, on))
+            [0, 16].map(|level| ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, level))
         };
         for (mag, min) in [(3, 3), (1, 3), (3, 1), (2, 3), (2, 1)] {
             for own in [1, 2, 4, 8, 16] {
-                assert_eq!(ratios(sampler(mag, min, own, |_| ())), [own, 16], "{mag} {min} {own}");
+                let desc = sampler(mag, min, own, |_| ());
+                assert_eq!(ratios(desc), [own, 16], "{mag} {min} {own}");
+                // A lower level takes the title's down to it as well.
+                for level in [1, 2, 4, 8] {
+                    assert_eq!(ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, level), level);
+                }
             }
         }
         // Clamped ones too.
@@ -454,12 +545,62 @@ mod tests {
     }
 
     #[test]
+    fn the_levels_have_words_and_marks_of_their_own() {
+        for (word, level) in [("game", 0), ("none", 1), ("2x", 2), (" 4X ", 4), ("8x", 8), ("16x", 16)] {
+            assert_eq!(parse_aniso(word), Some(level), "{word}");
+        }
+        // What the switch took when it was on or off only.
+        for (word, level) in [("off", 0), ("0", 0), ("no", 0), ("on", 16), ("1", 16), ("true", 16)] {
+            assert_eq!(parse_aniso(word), Some(level), "{word}");
+        }
+        for word in ["", "2", "3x", "32x", "high"] {
+            assert_eq!(parse_aniso(word), None, "{word:?}");
+        }
+        assert_eq!((aniso_mark(0), aniso_mark(16)), (0, 1), "stored pipelines keep their identity");
+        let marks: std::collections::HashSet<_> = ANISO_LEVELS.map(aniso_mark).into();
+        assert_eq!(marks.len(), ANISO_LEVELS.len());
+    }
+
+    #[test]
+    fn high_filtering_is_for_linear_material_samplers_alone() {
+        let made = |mag, min, mip, bias: f32, level, change: fn(&mut [u32; 27])| {
+            let mut words = [0u32; 27];
+            (words[1], words[2], words[3], words[13]) = (mag, min, mip, 4);
+            (words[10], words[12]) = (12.0f32.to_bits(), bias.to_bits());
+            change(&mut words);
+            let desc = console_with(&words, UpscalerBias::Off);
+            let out = material_at(desc, &words, level);
+            assert_eq!((out.MipLODBias, out.MinLOD, out.MaxLOD), (desc.MipLODBias, desc.MinLOD, desc.MaxLOD));
+            (out.Filter != desc.Filter, out.MaxAnisotropy)
+        };
+        for mip in [1, 2] {
+            for (level, given) in [(0, 16), (2, 2), (8, 8), (16, 16)] {
+                assert_eq!(made(1, 1, mip, -1.0, level, |_| ()), (true, given));
+            }
+            assert_eq!(made(1, 1, mip, -1.0, 1, |_| ()), (false, 1), "no anisotropy asked for");
+        }
+        for (what, kept) in [
+            ("not a material's", made(1, 1, 2, 0.0, 16, |_| ())),
+            ("a blur of its own", made(1, 1, 2, 1.0, 16, |_| ())),
+            ("no number", made(1, 1, 2, f32::NAN, 16, |_| ())),
+            ("point", made(0, 0, 2, -1.0, 16, |_| ())),
+            ("linear one way", made(1, 0, 2, -1.0, 16, |_| ())),
+            ("one level", made(1, 1, 0, -1.0, 16, |_| ())),
+            ("comparison", made(1, 1, 2, -1.0, 16, |w| w[16] = 4)),
+            ("minimum", made(1, 1, 2, -1.0, 16, |w| w[5] = 1)),
+        ] {
+            assert_eq!(kept, (false, 1), "{what}");
+        }
+        assert_eq!(made(3, 3, 2, -1.0, 16, |_| ()), (false, 4), "anisotropic already");
+    }
+
+    #[test]
     fn an_anisotropic_point_sampler_with_one_tap_is_a_point_sampler() {
         for own in [0, 1] {
             for (mip, filter) in [(1, D3D12_FILTER_MIN_MAG_MIP_POINT), (2, D3D12_FILTER_MIN_MAG_POINT_MIP_LINEAR)] {
                 let desc = sampler(2, 2, own, |w| w[3] = mip);
                 assert_eq!((desc.Filter, desc.MaxAnisotropy), (filter, 1));
-                assert_eq!(ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, true), 1);
+                assert_eq!(ratio(desc.Filter.0 as u32, desc.MaxAnisotropy, 16), 1);
             }
         }
         // Without a mip filter it reads its first mip, as every sampler does.

@@ -56,12 +56,12 @@ fn override_value(s: &Setting, text: &str) -> Option<f64> {
         {
             num()
         }
+        Target::AnisotropicFiltering => larp_gpu::parse_aniso(t).map(f64::from),
         Target::TextureSharpness => larp_gpu::parse_texture_sharpness(t).map(f64::from),
         Target::RayReconstruction
         | Target::ScreenEffect(_)
         | Target::Hdr
         | Target::FramePacing
-        | Target::AnisotropicFiltering
         | Target::FullReflections
         | Target::RawReflections => {
             match t.to_ascii_lowercase().as_str() {

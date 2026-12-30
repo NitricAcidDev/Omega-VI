@@ -368,6 +368,7 @@ pub fn run(
     let settings = larp_hle::settings::settings_file(&larp_hle::runtime::title());
     let evidence = crate::evidence::begin(&settings, false)?;
     larp_hle::settings::load(settings);
+    larp_hle::live::start();
     if execute && larp_gpu::windowplace::requested() {
         remember_in(larp_hle::runtime::title().window_file());
     }

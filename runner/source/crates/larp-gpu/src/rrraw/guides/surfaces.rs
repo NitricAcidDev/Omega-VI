@@ -16,7 +16,7 @@ use super::super::distance::depth_view;
 use super::super::energy::{
     BufferSlice, Constants, WriteView, check_texture, texture_desc, validate_slice,
 };
-use super::super::{Binding, binding_of, own_memory, resolve, state};
+use super::super::{Binding, binding_of, mirror, own_memory, state};
 use super::{glass, ray_views, water};
 
 pub(crate) type Slot = (usize, u64);
@@ -422,17 +422,18 @@ pub(crate) fn access<'a>(
 
 #[derive(Clone)]
 pub(crate) enum Bias {
-    Cpu(f32),
+    /// The bias itself, and beside it how much the title trims the spread of water's rays.
+    Cpu(f32, f32),
     Gpu { buffer: ID3D12Resource, offset: u64 },
 }
 
 impl Bias {
     pub(crate) fn of_bytes(bytes: &[u8]) -> Option<Self> {
-        let at = water::BIAS_AT as usize;
-        let word = bytes.get(at..at + 4)?;
-        Some(Self::Cpu(f32::from_le_bytes([
-            word[0], word[1], word[2], word[3],
-        ])))
+        let float = |at: u32| {
+            let word = bytes.get(at as usize..at as usize + 4)?;
+            Some(f32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+        };
+        Some(Self::Cpu(float(water::BIAS_AT)?, float(mirror::TRIM_AT)?))
     }
 
     pub(crate) fn of_slice(slice: BufferSlice<'_>) -> Option<Self> {
@@ -445,12 +446,19 @@ impl Bias {
 
     fn constants(&self) -> Constants<'_, f32> {
         match self {
-            Self::Cpu(value) => Constants::Cpu(*value),
+            Self::Cpu(value, _) => Constants::Cpu(*value),
             Self::Gpu { buffer, offset } => Constants::Gpu(BufferSlice {
                 resource: buffer,
                 offset: *offset,
                 size: BIAS_BYTES as u32,
             }),
+        }
+    }
+
+    fn trim(&self) -> f32 {
+        match self {
+            Self::Cpu(_, trim) => *trim,
+            Self::Gpu { .. } => 0.0,
         }
     }
 }
@@ -976,7 +984,7 @@ pub(crate) fn note(
     );
     if matches!(program, state::WATER | state::WATER_SSR) {
         *water_rays() = match lookup(WATER_HIT.0, WATER_HIT.1) {
-            Some(View::Unordered(resource, ..)) => Some((frame, resource)),
+            Some(View::Unordered(resource, ..)) => Some(resource),
             _ => None,
         };
     } else if program == state::WATER_RESOLVE && traced_distance() {
@@ -986,12 +994,13 @@ pub(crate) fn note(
     noted
 }
 
-/// The texture the water ray prepass of a frame left its rays' distances in, by the title's name.
+/// The texture the newest water ray prepass left its rays' distances in, by the title's name.
 /// The rays are traced after it: behind the prepass, where the other surfaces are copied, all it
 /// holds is the -1 of a ray that is not traced yet, which the guides take for a ray to the sky.
-static WATER_RAYS: Mutex<Option<(FrameKey, usize)>> = Mutex::new(None);
+/// (No frame is told: a present may fall between the two, and the resolve knows the texture.)
+static WATER_RAYS: Mutex<Option<usize>> = Mutex::new(None);
 
-fn water_rays() -> MutexGuard<'static, Option<(FrameKey, usize)>> {
+fn water_rays() -> MutexGuard<'static, Option<usize>> {
     WATER_RAYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1014,8 +1023,8 @@ fn copy_traced_distance(list: &HostList, frame: FrameKey, lookup: Lookup<'_>) {
     if !matches!(frame, FrameKey::Boot { .. }) {
         return;
     }
-    let Some(resource) = water_rays().filter(|&(of, _)| of == frame).map(|(_, resource)| resource) else {
-        return;
+    let Some(resource) = *water_rays() else {
+        return dropped(&WATER_UNTRACED, "water distance", "no water ray prepass was seen");
     };
     let copied = read_at(lookup, resource)
         .and_then(|slot| view_of(list, lookup, slot, Kind::Shader))
@@ -1294,16 +1303,18 @@ fn check_read(list: &HostList, request: Request<'_>, no_layout: &'static str) ->
     })
 }
 
-/// What the water of frame `frame` is, for its resolve ([`super::super::resolve`]), recorded now at
-/// `reader`: none unless this very frame's prepass is known to come ahead of it.
+/// What the water of frame `frame` is, for its resolve ([`super::super::mirror`]), recorded now at
+/// `reader`. A resolve always has its prepass ahead of it: where none is noted for `frame`, a present
+/// fell between the two, and it is under the frame before. The copies are the same.
 pub(crate) fn water_of(frame: FrameKey, reader: &Place) -> Option<Held> {
-    let held = if frame.current() { frames().seen(frame, reader) } else { return None };
-    held.water.is_some().then_some(held)
+    let frames = frames();
+    let seen = |frame: FrameKey| frame.current().then(|| frames.seen(frame, reader)).filter(|held| held.water_seen);
+    seen(frame).or_else(|| seen(frame.before()?)).filter(|held| held.water.is_some())
 }
 
 /// The water's own surface at the size of the picture, with a ray for every pixel.
 pub(in crate::rrraw) struct WaterSurface<'a> {
-    pub water: resolve::Water<'a>,
+    pub water: mirror::Water<'a>,
     _access: Access<'a>,
 }
 
@@ -1318,13 +1329,13 @@ impl Held {
             Request::read(&noted.depth, DEPTH_FORMATS, render),
             Request::read(&noted.hit, RAY_FORMATS, render),
         ];
-        let water = resolve::Water {
+        let water = mirror::Water {
             surface: noted.surface.resource(),
             depth: noted.depth.resource(),
             hit: noted.hit.resource(),
             bias: match noted.bias.constants() {
-                Constants::Cpu(value) => resolve::Bias::Cpu(value),
-                Constants::Gpu(slice) => resolve::Bias::Card(slice),
+                Constants::Cpu(value) => mirror::Bias::Cpu([value, noted.bias.trim()]),
+                Constants::Gpu(slice) => mirror::Bias::Card(slice),
             },
         };
         Ok(WaterSurface { water, _access: access(list, &requests)? })
@@ -1494,6 +1505,22 @@ mod tests {
             writable: true,
             layout: Some(layout),
         }
+    }
+
+    /// The water's rays are traced behind its prepass: their distances are taken where the resolve
+    /// reads that same texture, whatever its place there, and nowhere else.
+    #[test]
+    fn rrraw_water_distances_are_found_at_the_resolve_by_their_texture() {
+        let (rays, other) = (0x1000, 0x2000);
+        let table = |slot: usize, dword: u64| match (slot, dword) {
+            (1, 40) => Some(View::Shader(other, None)),
+            (1, 80) => Some(View::Unordered(rays, 0, None)),
+            (1, 104) => Some(View::Shader(rays, None)),
+            _ => None,
+        };
+        assert_eq!(read_at(&table, rays), Some((1, 104)));
+        assert_eq!(read_at(&table, other), Some((1, 40)));
+        assert_eq!(read_at(&table, 0x3000), None);
     }
 
     /// Beer RR's own copies: what the title's program wrote is still there after its memory was given to
@@ -2060,7 +2087,7 @@ mod tests {
                     surface: surface.view,
                     depth: water_depth.view,
                     hit: hit.view,
-                    bias: Bias::Cpu(0.25),
+                    bias: Bias::Cpu(0.25, 0.0),
                 }),
                 water_owners: None,
                 glass: Some(GlassResolve {
@@ -2164,7 +2191,8 @@ mod tests {
     fn rrraw_surfaces_bias_reads_the_frame_word_or_keeps_the_card_slice() {
         let mut bytes = [0u8; BIAS_BYTES];
         bytes[0x264..].copy_from_slice(&0.375f32.to_le_bytes());
-        assert!(matches!(Bias::of_bytes(&bytes), Some(Bias::Cpu(bias)) if bias == 0.375));
+        bytes[0x1f0..0x1f4].copy_from_slice(&0.125f32.to_le_bytes());
+        assert!(matches!(Bias::of_bytes(&bytes), Some(Bias::Cpu(bias, trim)) if [bias, trim] == [0.375, 0.125]));
         assert!(Bias::of_bytes(&bytes[..BIAS_BYTES - 1]).is_none());
         let f = Fixture::new();
         let buffer = buffer(&f.device, 0x400);

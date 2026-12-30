@@ -1120,7 +1120,9 @@ function buildPreviewGraphics() {
     const timing = setting.when === "frame-reset" ? "Applies after a frame reset"
       : setting.when === "restart" ? "Applies at next launch" : "";
     const heavy = { "2x": "2× (heavy)", "3x": "3× (heaviest)" };
-    const display = value => setting.key === "upscaler_mode" ? modeLabel(value, result.rows)
+    const filtering = { none: "Off", game: "Game’s own" };
+    const display = value => /_filtering$/.test(setting.key) && filtering[value] ? filtering[value]
+      : setting.key === "upscaler_mode" ? modeLabel(value, result.rows)
       : setting.key === "neural_rendering_passes" && heavy[value] ? heavy[value] : choiceLabel(value);
     const inherited = defaults[setting.key];
     const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
@@ -1307,6 +1309,8 @@ const SHORT_GRAPHICS_HELP = {
   neural_rendering_skin_detail: "Detail on skin only. Auto follows the model.",
   neural_rendering_auto_mask: "Lets the model pick out people and the foreground.",
   neural_rendering_preset: "A is the main model. B is lighter and faster.",
+  anisotropic_filtering: "Keeps roads and walls sharp at a low angle. 16× is sharpest. Applies on the next launch, which prepares some shaders again.",
+  texture_filtering: "High also sharpens surfaces the game filters more simply. New, may cost some FPS. Applies on the next launch.",
   full_reflections: "Traces reflections at full detail. Costs some FPS. Applies on the next launch.",
   raw_reflections: "Sharper, fuller reflections, mostly on water. Costs some FPS and video memory. Needs DLSS with Ray Reconstruction on, and keeps both on. Applies on the next launch.",
   discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
@@ -1328,7 +1332,7 @@ const PREVIEW_SECTIONS = {
   water_reflection_res_x: "reflections", water_reflection_res_y: "reflections", water_reflection_ssr: "reflections",
   frame_generation: "framegen", frame_generator: "framegen", frame_warp: "framegen", reflex: "framegen",
   texture_detail: "picture", manual_mip_bias: "picture",
-  texture_sharpness: "picture", anisotropic_filtering: "picture", frame_pacing: "display",
+  texture_sharpness: "picture", anisotropic_filtering: "picture", texture_filtering: "picture", frame_pacing: "display",
   depth_of_field: "effects", vignette: "effects", aim_vignette: "effects", dark_edges: "effects",
   heat_haze: "effects", motion_blur: "effects", motion_blur_limit: "effects", motion_blur_scale: "effects",
   color_filter: "effects", full_reflections: "reflections", raw_reflections: "reflections", frame_warp_reach: "framegen",
@@ -1354,7 +1358,7 @@ const PREVIEW_GROUPS = {
   ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
     ["Upscaling", ["upscaler", "upscaler_mode", "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction"]],
-    ["Textures", ["texture_detail", "texture_sharpness", "anisotropic_filtering", "manual_mip_bias"]]],
+    ["Textures", ["texture_detail", "texture_sharpness", "anisotropic_filtering", "texture_filtering", "manual_mip_bias"]]],
   display: [["Window", ["display_mode", "vsync", "sync_interval", "discord_presence"]],
     ["HDR", ["hdr", "hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white"]]],
   "game-quality": [["World and crowds", ["draw_scale", "crowd_density", "traffic_density", "damage_models_enabled"]],

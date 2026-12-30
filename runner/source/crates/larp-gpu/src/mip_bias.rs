@@ -227,7 +227,8 @@ fn stats() -> &'static Mutex<Stats> {
 }
 
 pub(crate) fn adjust_console(words: &[u32; 27]) -> D3D12_SAMPLER_DESC {
-    adjust_beside(crate::sampler::console(words), || crate::sampler::takes_upscaler_bias(words))
+    let desc = crate::sampler::material_filtered(crate::sampler::console(words), words);
+    adjust_beside(desc, || crate::sampler::takes_upscaler_bias(words))
 }
 
 /// The sampler the title made, with the anisotropic filtering asked for

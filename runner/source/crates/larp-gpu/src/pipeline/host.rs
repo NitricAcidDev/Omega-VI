@@ -1616,7 +1616,7 @@ impl HostPipeline {
         pso: usize,
     ) {
         use crate::rrraw::state::{BootNote, Taint, boot_note, note_bound, taint};
-        let sibling = self.raw.as_ref().and_then(|raw| raw.bound(token)).is_some_and(|raw| raw.as_raw() as usize == pso);
+        let sibling = self.raw.as_ref().is_some_and(|raw| raw.serves(token, pso, self.pso.as_raw() as usize));
         match boot {
             Some(frame) => boot_note(list, frame, BootNote::Dispatch { program, sibling }),
             None if sibling => note_bound(program, token),

@@ -67,9 +67,11 @@ const TITLE: [Words; 27] = [
 
 /// The anisotropic ones of [`TITLE`] at 16x (its entries 10, 14, 16 and 17,
 /// and 18), made after it when this run filters at 16x
-/// (`crate::sampler::aniso16`). Places of their own: pipelines without them
-/// keep their blobs whichever way the option is, and those with them have one
-/// blob for each. Append only. (larp-more-better)
+/// (`crate::sampler::aniso`), or in the same order with another level's ratio
+/// ([`listed`]). Places of their own: pipelines without them keep their blobs
+/// whichever way the option is, and those with them have one blob for each
+/// level, as the root signature in the name has the ratio. Append only.
+/// (larp-more-better)
 const TITLE_ANISO16: [Words; 4] = [
     [0x55, 0x1, 0x1, 0x1, 0x0, 0x10, 0x1, 0x0, 0x0, 0x41400000],
     [0x55, 0x4, 0x4, 0x4, 0x0, 0x10, 0x1, 0x0, 0x0, 0x41400000],
@@ -78,9 +80,18 @@ const TITLE_ANISO16: [Words; 4] = [
 ];
 
 /// The samplers made first, in their order.
-fn listed(aniso16: bool) -> Vec<Words> {
-    let more: &[Words] = if aniso16 { &TITLE_ANISO16 } else { &[] };
-    TITLE.iter().chain(more).copied().collect()
+fn listed(level: u32) -> Vec<Words> {
+    let mut list = TITLE.to_vec();
+    if level != 0 {
+        for mut w in TITLE_ANISO16 {
+            w[5] = level;
+            // The title has some at a lower level itself.
+            if !TITLE.contains(&w) {
+                list.push(w);
+            }
+        }
+    }
+    list
 }
 
 /// The static samplers of a shader with the anisotropy asked for
@@ -88,12 +99,12 @@ fn listed(aniso16: bool) -> Vec<Words> {
 /// of a single tap stays: a point sampler and a linear one look the same here
 /// (`StaticSampler::from_words`), and a point sampler must not get more.
 pub(crate) fn asked(samplers: &[StaticSampler]) -> Vec<StaticSampler> {
-    raised(samplers, crate::sampler::aniso16())
+    raised(samplers, crate::sampler::aniso())
 }
 
-fn raised(samplers: &[StaticSampler], aniso16: bool) -> Vec<StaticSampler> {
+fn raised(samplers: &[StaticSampler], level: u32) -> Vec<StaticSampler> {
     let one = |s: &StaticSampler| StaticSampler {
-        max_anisotropy: crate::sampler::ratio(s.filter, s.max_anisotropy, aniso16 && s.max_anisotropy > 1),
+        max_anisotropy: crate::sampler::ratio(s.filter, s.max_anisotropy, if s.max_anisotropy > 1 { level } else { 0 }),
         ..*s
     };
     samplers.iter().map(one).collect()
@@ -129,7 +140,7 @@ static MADE: OnceLock<Made> = OnceLock::new();
 /// Makes the title's samplers in their order. Called right after the device
 /// is made, before anything else has a static sampler.
 pub(crate) fn prime(device: &ID3D12Device) {
-    let samplers = listed(crate::sampler::aniso16());
+    let samplers = listed(crate::sampler::aniso());
     let mut roots = Vec::with_capacity(samplers.len());
     for w in &samplers {
         match root_with(device, w) {
@@ -265,7 +276,7 @@ fn words(s: &StaticSampler) -> Words {
 /// which costs compiles, not wrong sampling.
 pub(crate) fn prime_wine(device: &ID3D12Device) -> Vec<(ID3D12RootSignature, ID3D12PipelineState)> {
     let began = std::time::Instant::now();
-    let samplers = listed(crate::sampler::aniso16());
+    let samplers = listed(crate::sampler::aniso());
     let mut made = Vec::with_capacity(samplers.len());
     for w in &samplers {
         match pipeline_with(device, w) {
@@ -416,7 +427,7 @@ mod tests {
     fn the_titles_comparing_samplers_are_the_ones_with_a_comparison() {
         // A comparing sampler is primed through SampleCmp, the others
         // through Sample: the shader must match how the title uses it.
-        for w in &listed(true) {
+        for w in &listed(16) {
             assert_eq!(compares(w), w[6] != 1, "{w:x?}");
         }
         assert_eq!(TITLE.iter().filter(|w| compares(w)).count(), 2);
@@ -427,8 +438,8 @@ mod tests {
         // Anisotropic point filters in the words, with a ratio of 1 and of 4.
         let sampler = |ratio: u32| StaticSampler::from_words([ratio << 9, 0xfff << 12, 2 << 20 | 2 << 22 | 1 << 26, 0]);
         assert_eq!((sampler(0).filter, sampler(0).max_anisotropy), (0x55, 1));
-        assert_eq!(raised(&[sampler(0)], true), [sampler(0)]);
-        assert_eq!(raised(&[sampler(2)], true)[0].max_anisotropy, 16);
+        assert_eq!(raised(&[sampler(0)], 16), [sampler(0)]);
+        assert_eq!(raised(&[sampler(2)], 16)[0].max_anisotropy, 16);
     }
 
     #[test]
@@ -451,7 +462,7 @@ mod tests {
         let prepared = crate::with_asked_samplers(shader.clone());
         assert_eq!(prepared.static_samplers, asked(&shader.static_samplers));
         assert_eq!(prepared.static_samplers[0], linear);
-        assert_eq!(prepared.static_samplers[1].max_anisotropy, if crate::sampler::aniso16() { 16 } else { 4 });
+        assert_eq!(prepared.static_samplers[1].max_anisotropy, match crate::sampler::aniso() { 0 => 4, level => level });
         // Nothing but the samplers changes, and a second time changes nothing.
         assert_eq!(crate::with_asked_samplers(prepared.clone()), prepared);
         shader.static_samplers = prepared.static_samplers.clone();
@@ -466,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_primed_sampler_reaches_the_host_as_the_title_gave_it() {
-        for w in &listed(true) {
+        for w in &listed(16) {
             let d = sampler_desc(w);
             let back = [
                 d.Filter.0 as u32,
@@ -500,22 +511,33 @@ mod tests {
 
     #[test]
     fn the_titles_samplers_are_distinct() {
-        let all = listed(true);
+        let all = listed(16);
         let distinct: std::collections::HashSet<_> = all.iter().collect();
         assert_eq!(distinct.len(), all.len());
     }
 
     #[test]
     fn the_16x_samplers_follow_the_titles_and_cover_its_anisotropic_ones() {
-        assert_eq!(listed(false), TITLE);
-        assert!(listed(true).starts_with(&TITLE));
+        assert_eq!(listed(0), TITLE);
+        assert_eq!(listed(16)[TITLE.len()..], TITLE_ANISO16);
         let own: Vec<_> = TITLE.iter().map(sampler).collect();
-        assert_eq!(raised(&own, false), own);
+        assert_eq!(raised(&own, 0), own);
+        // At every level each one has a place, and no place is there twice.
+        for (level, more) in [(1, 4), (2, 3), (4, 1), (8, 3), (16, 4)] {
+            let list = listed(level);
+            assert!(list.starts_with(&TITLE));
+            assert_eq!(list.len(), TITLE.len() + more, "{level}x");
+            assert_eq!(list.iter().collect::<std::collections::HashSet<_>>().len(), list.len());
+            for s in raised(&own, level) {
+                assert!(list.contains(&words(&s)), "{level}x {s:?}");
+                assert!(s.filter != 0x55 || s.max_anisotropy == level);
+            }
+        }
         let mut found = Vec::new();
-        for (place, (s, own)) in raised(&own, true).iter().zip(&own).enumerate() {
+        for (place, (s, own)) in raised(&own, 16).iter().zip(&own).enumerate() {
             if own.filter == 0x55 {
                 assert_eq!(*s, StaticSampler { max_anisotropy: 16, ..*own });
-                found.push((place, listed(true).iter().position(|w| *w == words(s)).unwrap()));
+                found.push((place, listed(16).iter().position(|w| *w == words(s)).unwrap()));
             } else {
                 assert_eq!(s, own, "place {place}");
             }
@@ -525,7 +547,7 @@ mod tests {
 
     #[test]
     fn primed_places_do_not_wait_for_extra_roots() {
-        let made = Made::new(listed(true), Vec::new());
+        let made = Made::new(listed(16), Vec::new());
         let samplers = [sampler(&TITLE[3]), sampler(&TITLE_ANISO16[0]), sampler(&TITLE[3])];
         let name = std::thread::scope(|scope| {
             let guard = made.extra.lock().unwrap();
@@ -572,11 +594,11 @@ mod tests {
             7
         };
         let raised = [sampler(&TITLE_ANISO16[0])];
-        let made = Made::new(listed(true), Vec::new());
+        let made = Made::new(listed(16), Vec::new());
         places_in(&made, &raised, run, |_, _| unreachable!());
         assert_eq!(runs.get(), 0);
         // Not asked for this run: at the same place, but by chance.
-        let made = Made::new(listed(false), Vec::new());
+        let made = Made::new(listed(0), Vec::new());
         places_in(&made, &raised, run, |_, _| ());
         assert_eq!((runs.get(), made.extra.lock().unwrap().samplers.len()), (1, 1));
         places_in(&made, &raised, run, |_, _| unreachable!());

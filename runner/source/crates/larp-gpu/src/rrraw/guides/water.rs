@@ -34,8 +34,8 @@ pub(crate) struct Inputs<'a> {
 /// that of the sea bed, or the grey of pixels with nothing drawn, and the reflections are cleaned as
 /// if the water were painted that colour. `OMEGA_WATER_ALBEDO=0` leaves it.
 fn black_albedo() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| !std::env::var("OMEGA_WATER_ALBEDO").is_ok_and(|v| v.trim() == "0"))
+    static BLACK: crate::playtest::Trial = crate::playtest::Trial::by_hand("water_albedo", "OMEGA_WATER_ALBEDO", true);
+    BLACK.on()
 }
 
 /// A missing hit may otherwise borrow a reflection from behind a boat or dock.
@@ -155,8 +155,10 @@ RWTexture2D<float4> normals_out : register(u1);
 RWTexture2D<float> hit_out : register(u2);
 RWTexture2D<float4> albedo_out : register(u3);
 
+// Water as smooth as six bits can tell has none of them set. The title goes by the depth alone, and
+// traces its rays like any other's: left out, its guides would stay those of the ground below.
 bool water_surface(float4 water) {
-    return any(water.rgb) && ((uint(round(saturate(water.a) * 255.0))) & 63u) != 0u;
+    return any(water.rgb);
 }
 
 bool water_traced(uint2 p) {
@@ -527,6 +529,15 @@ mod tests {
     }
 
     #[test]
+    fn rrraw_the_smoothest_water_has_guides_of_its_own() {
+        // No bit of roughness set; and nothing drawn at all.
+        let got = decoded(&[[0xff, 0xf7, 0xbf, 0x00], [0, 0, 0, 0]], None, 0.0);
+        assert!(got[1] > 0x3800 && got[0] & 0x7fff < 0x1600);
+        assert_eq!(got[3], 0);
+        assert_eq!(got[4..8], [0x3c00; 4], "left as it was");
+    }
+
+    #[test]
     fn rrraw_water_roughness_masks_six_bits_and_adds_the_card_bias_at_0x264() {
         let texels = [
             [0xff, 0xf7, 0xbf, 0x60],
@@ -536,12 +547,16 @@ mod tests {
         let step = 32.0f32 / 63.0;
         let plain = decoded(&texels, None, 0.0);
         assert_eq!(plain[3], 0x3810);
-        assert_eq!(plain[4..8], [0x3c00; 4]);
+        // The upper two bits are of the kind of water, and its rays are traced whichever are set. With
+        // none of the six below, it is the smoothest there is: the same normal, and no roughness.
+        assert_eq!(plain[4..7], plain[..3]);
+        assert_eq!(plain[7], 0);
         assert_eq!(plain[11], 0x3c00);
         assert!(plain[1] > 0x3800 && plain[0] & 0x7fff < 0x1600);
         let card = decoded(&texels, Some(-step), 0.0);
         assert!(card[3] <= 1, "{card:x?}");
-        assert_eq!(card[4..8], [0x3c00; 4]);
+        assert_eq!(card[4..7], plain[..3]);
+        assert_eq!(card[7], 0);
         assert!((0x37df..=0x37e0).contains(&card[11]), "{card:x?}");
         assert_eq!(decoded(&texels, None, -step), card);
         assert_ne!(card, plain);
