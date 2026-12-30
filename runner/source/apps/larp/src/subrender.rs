@@ -269,6 +269,17 @@ mod tests {
     }
 
     #[test]
+    fn reflections_stay_off_the_async_queue_unless_asked_for() {
+        let hooks = larp_game::hooks::hooks("b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93").unwrap();
+        let all = u32::from_le_bytes(hooks.subrender.unwrap().async_passes.old[1..].try_into().unwrap());
+        assert_eq!(all, 0xDE4F);
+        assert_eq!(async_passes(None, all), 0xDE43);
+        assert_eq!(async_passes(Some("0"), all), 0);
+        assert_eq!(async_passes(Some(" 0xffff "), all), all);
+        assert_eq!(async_passes(Some("junk"), all), 0xDE43);
+    }
+
+    #[test]
     fn clearing_reused_record_preserves_cached_cells() {
         let entry = 0x1234_5680;
         let cells: [&AtomicU64; 6] = std::array::from_fn(|n| {
@@ -6784,6 +6795,34 @@ fn asked(most: usize) -> Option<usize> {
     resolve_workers(std::env::var("LARP_SUBRENDER_WORKERS").ok().as_deref(), most, logical)
 }
 
+/// Ray-traced reflections, and the passes beside them: raw reflections and the denoiser's guides are
+/// taken from them on the graphics queue, so they stay there.
+const NOT_ASYNC: u32 = 4 | 8;
+
+/// Of the title's `all`, the passes that may run on its asynchronous compute queue: what
+/// `OMEGA_ASYNC_PASSES` says in hexadecimal, else all but [`NOT_ASYNC`].
+fn async_passes(asked: Option<&str>, all: u32) -> u32 {
+    asked
+        .and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok())
+        .map_or(all & !NOT_ASYNC, |passes| passes & all)
+}
+
+/// With the title's own five recording threads its asynchronous compute stays on. This says for which
+/// of its passes.
+fn choose_async_passes(s: &Subrender, base: usize) {
+    let site = &s.async_passes;
+    let all = u32::from_le_bytes(site.old[1..5].try_into().expect("an instruction of five bytes"));
+    let passes = async_passes(std::env::var("OMEGA_ASYNC_PASSES").ok().as_deref(), all);
+    let mut new = [site.old[0]; 5];
+    new[1..].copy_from_slice(&passes.to_le_bytes());
+    // SAFETY: the table is for this exact image (its hash), mapped at `base`; the patch compares the
+    // bytes first, and no title code runs yet.
+    match unsafe { larp_loader::patch(base + site.rva, site.old, &new) } {
+        Ok(()) => tracing::info!("recording threads: the title's {BUILT}; async compute on for its passes {passes:#x} of {all:#x} (OMEGA_ASYNC_PASSES)"),
+        Err(e) => tracing::warn!("recording threads: the title's {BUILT}; async compute on for all its passes, not chosen: {e}"),
+    }
+}
+
 /// Gives the title in the image at `base` the recording threads
 /// [`asked`] says, if it is a build we have the table
 /// for. Call before any other hook is placed (a detour's moved
@@ -6796,6 +6835,7 @@ pub fn recording_threads(blake3_hex: &str, base: usize) {
     };
     // Eight at most: a recording thread's context takes a bit of a byte.
     let Some(threads) = asked((BUILT + s.added.len().min(larp_loader::MAX_ADDED)).min(8)) else {
+        choose_async_passes(s, base);
         install_lpt_scheduler(blake3_hex, s, base, BUILT);
         return;
     };

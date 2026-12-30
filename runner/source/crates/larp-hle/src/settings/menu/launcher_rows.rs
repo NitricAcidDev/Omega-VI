@@ -121,7 +121,7 @@ pub(super) const ROWS: &[Row] = &[
         &[("0", "off"), ("", "on")]),
     row("OMEGA_ENV_OMEGA_SSR_SAMPLES", 13, "Default to two screen-space reflection samples", "Uses two samples as Omega's default. Turning this off uses four samples.", "",
         &[("0", "off"), ("", "on")]),
-    row("OMEGA_ENV_LARP_SUBRENDER_WORKERS", 13, "Recording threads", "Auto follows the runner’s CPU-based default. Title default keeps the game’s asynchronous compute available.", "",
+    row("OMEGA_ENV_LARP_SUBRENDER_WORKERS", 13, "Recording threads", "Auto follows the runner’s CPU-based default. Title default lets the card work on the game’s compute passes beside its drawing, as on the console (not its reflections). Untested in long play.", "",
         &[("", "Auto"), ("5", "Title default (5)"), ("6", "6"), ("7", "7"), ("8", "8")]),
     row("OMEGA_ENV_OMEGA_CONSOLE_STREAM_SIZE", 13, "Load detail as early as the console", "The game loads models and textures later at a lower render resolution. On: it loads them at the console's distances. May cost some FPS and video memory.", "",
         &[("0", "off"), ("", "on")]),
