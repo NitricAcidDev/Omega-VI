@@ -164,12 +164,16 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   profile with their graphics settings; tick two to compare them. Differences under about 15 %
   between runs are noise. **Copy as text** and **Clear history** are under it.
 - **Quality preset** is available on Home and under Settings → Quality.
-  New installations start with the game's own reflection defaults, with Ray Reconstruction
-  and Neural Rendering off.
+  On an RTX card new installations start with Raw reflections, Ray Reconstruction and Omega's
+  tuning on. Other cards cannot run Raw reflections and start with the game's own reflections
+  and Ray Reconstruction off. Neural Rendering starts off on both.
   **Max FPS**, **Performance**, **Balanced** and **Quality** are in the same list, and
   **Add preset…** at its end saves your current settings as your own preset. The four set
-  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation, and leave
-  reflection tuning, Ray Reconstruction and Neural Rendering as they are. The four presets follow
+  the upscaler mode, textures, draw distance, crowds, traffic and 2x frame generation. On RTX
+  cards Performance, Balanced and Quality also turn on Raw reflections, Ray Reconstruction and
+  Omega's tuning, and Max FPS turns them off for frame rate. An update does not change your
+  settings: choose the preset again to get its new values, and **Restore custom settings** to go
+  back. The four presets follow
   those of the upstream runner's launcher (GPL-3.0).
   Under Settings → Quality, **Export…** writes a saved preset or the current settings to a
   `.omega-preset.json` file and **Import…** adds such a file to your list without applying it.

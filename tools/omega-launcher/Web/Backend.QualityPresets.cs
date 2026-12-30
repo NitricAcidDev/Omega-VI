@@ -9,39 +9,6 @@ internal sealed partial class Backend
     private sealed record QualityPreset(string Id, string Name, Dictionary<string, string> Graphics,
         Dictionary<string, string> Tuning);
 
-    // Picture presets by frame rate and sharpness. They set the upscaler, textures, draw distance,
-    // crowds, traffic and 2x frame generation. Quality also turns on the reflection tweaks
-    // (QualityReflections) and Ray Reconstruction; the others leave reflections and models alone.
-    private static readonly (string Id, string Name, string Mode, string Textures, string Draw, string Density)[] PicturePresets =
-    [
-        ("max-fps", "Max FPS", "performance", "1 level down", "50%", "40%"),
-        ("performance", "Performance", "balanced", "full", "70%", "50%"),
-        ("balanced", "Balanced", "quality", "full", "80%", "75%"),
-        ("high-quality", "Quality", "quality", "full", "100%", "100%"),
-    ];
-
-    private const string QualityPresetId = "high-quality";
-
-    /// What Quality sets for reflections, and what leaving it for another built-in preset
-    /// puts back: a short history and a current-color bias on chrome against streaks.
-    private static readonly (string Key, string Quality, string Off)[] QualityReflections =
-    [
-        ("OMEGA_ENV_OMEGA_RT_DENOISE", "1", "0"),
-        // Keeps the title's roughness floor; the length itself is the next row's.
-        ("OMEGA_ENV_OMEGA_RT_DENOISE_HISTORY", "1", "0"),
-        ("OMEGA_ENV_OMEGA_RT_DENOISE_RAMP", "2", ""),
-        ("OMEGA_ENV_LARP_RR_MIRROR_BIAS", "0.6", ""),
-    ];
-
-    private static Dictionary<string, string> PicturePresetGraphics(string mode, string textures, string draw, string density) =>
-        new(StringComparer.Ordinal)
-        {
-            // An empty upscaler is the runner's own choice: DLSS where the card has it, else FSR.
-            ["upscaler"] = "", ["upscaler_mode"] = mode, ["texture_detail"] = textures,
-            ["draw_scale"] = draw, ["lod_scale"] = "", ["crowd_density"] = density, ["traffic_density"] = density,
-            ["frame_generation"] = "2x",
-        };
-
     private static string QualityPresetFile => Path.Combine(StateDir, "quality-presets.json");
     private static string CustomMixFile => Path.Combine(StateDir, "quality-custom.json");
 
@@ -59,7 +26,8 @@ internal sealed partial class Backend
         "OMEGA_ENV_OMEGA_SSR_SAMPLES",
     ];
 
-    private static readonly string[] DefaultOffModels = ["ray_reconstruction", "neural_rendering"];
+    /// The models a new installation sets itself. One the player already set stops that.
+    private static readonly string[] DefaultModels = ["ray_reconstruction", "neural_rendering", "raw_reflections"];
     private const string DefaultSelection = "default";
 
     private static Dictionary<string, string> AutomaticReflectionQuality() => new(StringComparer.Ordinal)
@@ -82,8 +50,9 @@ internal sealed partial class Backend
 
     private const string QualitySelectionKey = "OMEGA_QUALITY_PRESET";
 
-    /// A new installation starts with the title's own reflection settings and with Omega's
-    /// reflection tuning, Ray Reconstruction and Neural Rendering off. It is not a listed preset.
+    /// A new installation starts, on an RTX card, with Raw reflections, Ray Reconstruction and
+    /// Omega's tuning on; on other cards with the title's own reflections and those off. Neural
+    /// Rendering is off on both. It is not a listed preset, and an existing installation keeps its settings.
     private void InitializeDefaultSettings()
     {
         if (!string.IsNullOrEmpty(fileValues.GetValueOrDefault(QualitySelectionKey)) ||
@@ -92,12 +61,18 @@ internal sealed partial class Backend
 
         var catalog = PreviewCatalog(PreviewRunnerExe());
         var graphics = AutomaticReflectionQuality();
-        if (!DefaultOffModels.All(key => catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
+        // A runner from before Raw reflections has no row for them.
+        if (!DefaultModels.All(key => key == "raw_reflections" ||
+                catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
             catalog.Any(row => row.Value.Length != 0 &&
-                (graphics.ContainsKey(row.Key) || DefaultOffModels.Contains(row.Key)))) return;
+                (graphics.ContainsKey(row.Key) || DefaultModels.Contains(row.Key)))) return;
 
-        foreach (string key in DefaultOffModels) graphics[key] = "off";
-        var tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => "0", StringComparer.Ordinal);
+        bool rtx = RtxCard();
+        foreach (string key in DefaultModels)
+            graphics[key] = rtx && PicturePresets.ModelKeys.Contains(key) ? "on" : "off";
+        var tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => rtx ? "" : "0", StringComparer.Ordinal);
+        if (rtx)
+            foreach (var row in PicturePresets.Tuning) tuning[row.Key] = row.On;
         tuning.Add(QualitySelectionKey, DefaultSelection);
         ApplySavedGraphics(catalog, graphics, tuning);
     }
@@ -114,7 +89,7 @@ internal sealed partial class Backend
     }
 
     private bool HasTierSelection() =>
-        PicturePresets.Any(item => item.Id == fileValues.GetValueOrDefault(QualitySelectionKey));
+        PicturePresets.Find(fileValues.GetValueOrDefault(QualitySelectionKey)) is not null;
 
     private string ActiveQualityPreset(PreviewSetting[] rows, List<QualityPreset> presets)
     {
@@ -128,10 +103,11 @@ internal sealed partial class Backend
                 ReflectionTuning.Saved(key, value) == ReflectionTuning.Current(key, fileValues.GetValueOrDefault(key)));
 
         string active;
-        if (PicturePresets.FirstOrDefault(preset => preset.Id == selected) is { Id: not null } picture)
+        if (PicturePresets.Find(selected) is { } picture)
         {
-            // Frame generation can be changed on its own without leaving the preset.
-            var wanted = PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density);
+            // Frame generation can be changed on its own without leaving the preset. A preset chosen
+            // before it had Raw reflections shows as the current settings until it is chosen again.
+            var wanted = PicturePresets.Graphics(picture, RtxCard());
             active = rows.All(row => row.Key == "frame_generation" ||
                 !wanted.TryGetValue(row.Key, out var value) || value == row.Value) ? picture.Id : "current";
         }
@@ -148,11 +124,10 @@ internal sealed partial class Backend
 
     private Dictionary<string, string> TierValues(PreviewSetting[] catalog)
     {
-        var keys = PicturePresetGraphics("", "", "", "");
-        keys["ray_reconstruction"] = "";
+        var keys = PicturePresets.Graphics(PicturePresets.All[0], rtx: true);
         var values = catalog.Where(row => keys.ContainsKey(row.Key))
             .ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
-        foreach (var row in QualityReflections)
+        foreach (var row in PicturePresets.Tuning)
             values[row.Key] = ReflectionTuning.Current(row.Key, fileValues.GetValueOrDefault(row.Key));
         return values;
     }
@@ -172,7 +147,7 @@ internal sealed partial class Backend
         string name = Str(args, "name").Trim();
         if (name.Length is < 1 or > 40 || name.Any(char.IsControl))
             throw new ArgumentException("Enter a preset name of 1 to 40 characters.");
-        if (PicturePresets.Any(preset => name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
+        if (PicturePresets.All.Any(preset => name.Equals(preset.Name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Choose a different name from the built-in presets.");
         var presets = ReadQualityPresets();
         if (presets.Any(preset => preset.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
@@ -234,7 +209,7 @@ internal sealed partial class Backend
             var restore = HasTierSelection() ? QualityRestore.Read(CustomMixFile)?.Restore(TierValues(catalog)) : null;
             if (restore is not { Count: > 0 }) throw new InvalidOperationException("No custom settings to restore.");
             tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = "current" };
-            foreach (var row in QualityReflections)
+            foreach (var row in PicturePresets.Tuning)
             {
                 if (!restore.Remove(row.Key, out var value)) continue;
                 if (value.Length > 64 || !value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
@@ -244,17 +219,15 @@ internal sealed partial class Backend
             ApplySavedGraphics(catalog, restore, tuning);
             return "custom settings";
         }
-        if (PicturePresets.FirstOrDefault(item => item.Id == id) is { Id: not null } picture)
+        if (PicturePresets.Find(id) is { } picture)
         {
             name = picture.Name;
-            tuning = new(StringComparer.Ordinal) { [QualitySelectionKey] = id };
-            var wanted = PicturePresetGraphics(picture.Mode, picture.Textures, picture.Draw, picture.Density);
-            bool quality = id == QualityPresetId;
-            if (quality || fileValues.GetValueOrDefault(QualitySelectionKey) == QualityPresetId)
-            {
-                foreach (var row in QualityReflections) tuning[row.Key] = quality ? row.Quality : row.Off;
-                wanted["ray_reconstruction"] = quality ? "on" : "off";
-            }
+            bool rtx = RtxCard();
+            var wanted = PicturePresets.Graphics(picture, rtx);
+            var reflections = PicturePresets.Reflections(picture, fileValues.GetValueOrDefault(QualitySelectionKey), rtx);
+            foreach (var row in reflections.Graphics) wanted[row.Key] = row.Value;
+            tuning = reflections.Tuning;
+            tuning[QualitySelectionKey] = id;
             var previous = HasTierSelection() ? QualityRestore.Read(CustomMixFile) : null;
             var applying = new Dictionary<string, string>(wanted, StringComparer.Ordinal);
             foreach (var row in tuning) applying[row.Key] = row.Value;

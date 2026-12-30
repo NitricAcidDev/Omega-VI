@@ -810,7 +810,7 @@ function chooseConsole(choice) {
     if (state.proMode) return;
     const gb = state.videoMemoryGb;
     confirmBox({ title: "Use PS5 Pro settings?", yes: "Use PS5 Pro", cmd: "proMode", args: { on: true },
-      text: "Series X with higher graphics settings, Ray Reconstruction and Reflex Boost. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
+      text: "Series X with higher graphics settings, Ray Reconstruction, Reflex Boost and, on RTX cards, Raw reflections. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
         + (gb > 0 && gb < 11.5 ? `\n\nThis graphics card has ${gb} GB, so it may stutter or crash.` : "")
         + "\n\nYour current settings are kept and come back when you choose Series X or Series S." });
   } else if (state.proMode) {
@@ -877,12 +877,12 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("scroll", hideTip, true);
 document.addEventListener("keydown", hideTip);
 
-// Frame rate to sharpness (Backend.PicturePresets).
+// Frame rate to sharpness (Web/PicturePresets.cs).
 const PICTURE_PRESETS = [
-  ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation."],
-  ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation."],
-  ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation."],
-  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections."],
+  ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation. On RTX cards it turns Raw reflections and Ray Reconstruction off."],
+  ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
+  ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
+  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections. On RTX cards also Raw reflections and Omega's tuning."],
 ];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;

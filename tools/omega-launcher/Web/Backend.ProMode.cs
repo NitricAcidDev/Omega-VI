@@ -6,7 +6,7 @@ using static OmegaLauncher.Launcher;
 namespace OmegaLauncher.Web;
 
 /// The PS5 Pro choice beside Series X and Series S: Series X with higher graphics settings written
-/// on top, Ray Reconstruction on and Reflex Boost on NVIDIA cards. It is a list of settings, with
+/// on top, Ray Reconstruction on and Reflex Boost on NVIDIA cards, Raw reflections on RTX ones. It is a list of settings, with
 /// no runner code of its own. What the player had before is kept beside the settings and put back
 /// on leaving. The values were adapted from recompdev/tequila v0.3.0 (GPL-3.0) and LMB v0.6.3.
 internal sealed partial class Backend
@@ -64,12 +64,14 @@ internal sealed partial class Backend
             target["ray_reconstruction"] = "on";
             target["reflex"] = "boost";
         }
+        if (RtxCard()) target["raw_reflections"] = "on";
 
         if (on)
         {
             // A second choice of PS5 Pro keeps the first copy, the player's own settings.
-            saved ??= catalog.Where(row => target.ContainsKey(row.Key))
-                .ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
+            // A row an earlier launcher's PS5 Pro did not write joins it as it is now.
+            saved ??= new(StringComparer.Ordinal);
+            foreach (var row in catalog.Where(row => target.ContainsKey(row.Key))) saved.TryAdd(row.Key, row.Value);
             WritePreviewFile(ProRestoreFile, [JsonSerializer.Serialize(saved)]);
             ApplySavedGraphics(catalog, target, []);
             Set("OMEGA_MENU_CONSOLE", "series-x");
@@ -95,13 +97,16 @@ internal sealed partial class Backend
             qualityPresetsChanged = true };
     }
 
-    private static (bool Nvidia, double MemoryGb)? videoCard;
+    /// Whether the card can run Raw reflections. An unknown card counts as one that cannot.
+    private static bool RtxCard() => VideoCard().Rtx;
+
+    private static (bool Nvidia, bool Rtx, double MemoryGb)? videoCard;
 
     /// The largest graphics card Windows lists, and whether it is NVIDIA's.
-    private static (bool Nvidia, double MemoryGb) VideoCard()
+    private static (bool Nvidia, bool Rtx, double MemoryGb) VideoCard()
     {
         if (videoCard is { } known) return known;
-        (bool Nvidia, double MemoryGb) best = (false, 0);
+        (bool Nvidia, bool Rtx, double MemoryGb) best = (false, false, 0);
         try
         {
             using var adapters = Registry.LocalMachine.OpenSubKey(
@@ -113,8 +118,11 @@ internal sealed partial class Backend
                 if (adapter?.GetValue("HardwareInformation.qwMemorySize") is not long bytes) continue;
                 double gb = bytes / (double)(1L << 30);
                 if (gb > best.MemoryGb)
-                    best = (adapter.GetValue("DriverDesc") is string description &&
-                        description.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase), gb);
+                {
+                    var description = adapter.GetValue("DriverDesc") as string;
+                    best = (description?.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) == true,
+                        PicturePresets.IsRtx(description), gb);
+                }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)

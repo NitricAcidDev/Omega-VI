@@ -107,5 +107,5 @@ internal sealed partial class Backend
     }
 
     private static string UnusedPresetName(string name, List<QualityPreset> presets) => PresetFile.UniqueName(name,
-        PicturePresets.Select(preset => preset.Name).Concat(presets.Select(preset => preset.Name)));
+        PicturePresets.All.Select(preset => preset.Name).Concat(presets.Select(preset => preset.Name)));
 }
