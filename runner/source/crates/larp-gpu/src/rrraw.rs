@@ -10,6 +10,7 @@ pub(crate) mod hit;
 pub(crate) mod indirect;
 pub(crate) mod layers;
 mod profile;
+mod reuse;
 pub mod state;
 mod words;
 
@@ -50,6 +51,7 @@ const OUTPUTS: [Slot; 2] = [(1, 120), (1, 136)];
 const LAYER_SAMPLES: Slot = (1, 72);
 const LAYER_OWNERS: Slot = (1, 40);
 /// What the title's water resolve reads besides these, and [`SCALES`] and [`EXPOSURE`].
+/// (Its opaque resolve has the view there too.)
 const WATER_EYE: Slot = (1, 8);
 const WATER_HIT: Slot = (1, 16);
 const WATER_DEPTH: Slot = (1, 32);
@@ -919,6 +921,51 @@ struct Opaque {
     scales: ConstantSlice<8>,
     frame: ConstantSlice<FRAME_BYTES>,
     extent: [u32; 2],
+    /// What the sharing of rays needs besides, where it is on ([`reuse`]).
+    share: Option<Result<Share, &'static str>>,
+}
+
+struct Share {
+    trace: reuse::Trace,
+    depth: Bound,
+    eye: ConstantSlice<{ calm::EYE_BYTES }>,
+}
+
+fn share(list: &HostList, lookup: Lookup<'_>, frame: BootFrame, extent: [u32; 2]) -> Result<Share, &'static str> {
+    if trace_grid(extent) != extent {
+        return Err("the rays are not traced at the full size");
+    }
+    let depth = input(lookup, DEPTH, "the depth is not bound")?;
+    let eye = resolve_gpu_constant_slice(list, lookup(WATER_EYE.0, WATER_EYE.1))
+        .ok_or("the view has no usable backing")?;
+    // Its stamp tells the card whether what is in it is this frame's.
+    let trace = seen().boot_views.iter()
+        .find(|view| view.generation == frame.generation && view.depth == *depth.resource() && view.render == extent)
+        .map(|view| reuse::Trace {
+            distance: view.distance.clone(), words: view.owners.clone(), stamp: view.stamp.clone(), clock: view.clock.clone(),
+        })
+        .ok_or("no trace of this view was seen yet")?;
+    Ok(Share { trace, depth, eye })
+}
+
+/// Lends the pixels their neighbours' rays, ahead of the pass that weighs the light and on its list:
+/// that one's inputs are readable. The picture with the light.
+fn record_share(list: &HostList, opaque: &Opaque, share: &Share) -> Result<Arc<reuse::Kept>, &'static str> {
+    let kept = reuse::kept(opaque.extent)?;
+    let _readable = readable(list, [(&share.depth.copy, share.depth.binding)])?;
+    reuse::plan(&kept, reuse::Inputs {
+        samples: opaque.samples.resource(),
+        trace: &share.trace,
+        depth: share.depth.resource(),
+        material: opaque.material.resource(),
+        material_srv: opaque.material.srv(),
+        exposure: opaque.exposure.resource(),
+        exposure_srv: opaque.exposure.srv(),
+        scales: opaque.scales.energy([0]),
+        tone: opaque.frame.energy([0x190]),
+        eye: share.eye.energy(calm::EYE_AT),
+    }, opaque.extent)?.record(list);
+    Ok(kept)
 }
 
 fn opaque(list: &HostList, lookup: Lookup<'_>, token: Token, boot: Option<BootFrame>) -> Result<Opaque, &'static str> {
@@ -939,7 +986,8 @@ fn opaque(list: &HostList, lookup: Lookup<'_>, token: Token, boot: Option<BootFr
         .ok_or("the energy scale constants have no usable backing")?;
     let frame = resolve_gpu_constant_slice(list, lookup(FRAME.0, FRAME.1))
         .ok_or("the frame constants have no usable backing")?;
-    Ok(Opaque { samples, rays, title_rays, material, exposure, outputs, scales, frame, extent })
+    let share = boot.filter(|_| reuse::on()).map(|boot| share(list, lookup, boot, extent));
+    Ok(Opaque { samples, rays, title_rays, material, exposure, outputs, scales, frame, extent, share })
 }
 
 struct Readable<'a> {
@@ -998,10 +1046,16 @@ fn record_energy(list: &HostList, token: Token, opaque: &Opaque, boot: Option<Bo
     let _readable = readable(list, reads.into_iter().chain(rays))?;
     let fault = state::fault();
     let ray_grid = trace_grid(opaque.extent);
+    let shared = opaque.share.as_ref().and_then(|share| {
+        let shared = share.as_ref().map_err(|&why| why).and_then(|share| record_share(list, opaque, share));
+        reuse::note(shared.as_ref().map(|_| ()).map_err(|&why| why));
+        shared.ok()
+    });
     let readback = energy::record(
         list,
         energy::Inputs {
-            samples: opaque.samples.resource(),
+            samples: shared.as_ref().map_or(opaque.samples.resource(), |shared| &shared.light),
+            shared: shared.is_some(),
             rays: &opaque.rays,
             ray_grid,
             material: opaque.material.resource(),
@@ -1518,6 +1572,9 @@ fn prepare() {
     if let Err(why) = calm::prepare() {
         tracing::warn!("raw reflections: water keeps single rays: {why}");
     }
+    if let Err(why) = reuse::prepare() {
+        tracing::warn!("raw reflections: rays are not shared: {why}");
+    }
     made(HostPass::Distance, distance::prepare().and_then(|()| hit::prepare()));
     if let Err(why) = profile::prepare() {
         tracing::warn!("raw reflections profiler: not made: {why}");
@@ -1586,6 +1643,7 @@ fn present_armed(list: &HostList) {
     poll_words();
     profile::report();
     calm::report();
+    reuse::report();
     state::judge();
     let present = crate::queue::presented();
     retire_views(&mut seen(), present);
@@ -1601,6 +1659,7 @@ fn present_armed(list: &HostList) {
             ring_miss = counts.ring_miss, predicated_captures = counts.predicated_captures,
             water_traced = counts.water_traced, water_untraced = counts.water_untraced,
             water_calmed = calm::counts()[0], water_single = calm::counts()[1],
+            rays_shared = reuse::counts()[0], rays_not_shared = reuse::counts()[1],
             "LARP_RR_RAW_SURFACES"
         );
     }
@@ -1781,6 +1840,7 @@ fn drop_held() {
     hit::clear();
     guides::clear();
     calm::clear();
+    reuse::clear();
     let mut seen = seen();
     seen.rays.clear();
     seen.words.clear();

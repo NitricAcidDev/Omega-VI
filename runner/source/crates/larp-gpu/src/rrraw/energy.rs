@@ -21,6 +21,8 @@ pub(crate) enum Constants<'a, T> {
 
 pub(crate) struct Inputs<'a> {
     pub samples: &'a ID3D12Resource,
+    /// Neighbours have lent their rays already ([`super::reuse`]), with bright ones counting less.
+    pub shared: bool,
     pub rays: &'a ID3D12Resource,
     pub ray_grid: [u32; 2],
     pub material: &'a ID3D12Resource,
@@ -345,7 +347,8 @@ fn bindings<'a>(
         | (u32::from(opaque_code == 7) << 3)
         | tint
         | (u32::from(targets[0].resource != targets[1].resource) << 5)
-        | (u32::from(blend == 1.0) << 6);
+        | (u32::from(blend == 1.0) << 6)
+        | (u32::from(inputs.shared) << 7);
     let ([in_scale, out_scale], scales) = params(settings.scales, 8)?;
     let ([s1, s2, taps], frame) = params(settings.frame, 0x194)?;
     let reads = [
@@ -1328,6 +1331,9 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         && isfinite(s1_const * in_scale * exp_v) && isfinite(s2_const * in_scale * exp_v);
     float s1 = valid_params ? max(s1_const * in_scale * exp_v, 0.0) : 0.0;
     float s2 = valid_params ? max(s2_const * in_scale * exp_v, 0.0) : 0.0;
+    // The title weighs bright rays down twice: among the rays a pixel is lent, then over time. Where
+    // they were lent already only the second is left.
+    float first = (flags & 128u) != 0u ? 0.0 : s1;
     float out_mul = valid_params ? (in_scale * out_scale) : 1.0;
     uint group_size = (isfinite(spatial_taps) && spatial_taps >= 1.0)
         ? (1u + min(uint(round(min(spatial_taps, 24.0))), 24u))
@@ -1472,7 +1478,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         float y0 = yr0.x;
         float r0 = yr0.y;
         int3 n0 = unpack_n10(tile_n[ly * 32u + lx]);
-        float w1_0 = 1.0 / (1.0 + s1 * y0);
+        float w1_0 = 1.0 / (1.0 + first * y0);
         float sum_wy = w1_0 * y0;
         float sum_w1 = w1_0;
         uint cnt = 1u;
@@ -1526,7 +1532,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                 continue;
             if (dot(unpack_n10(tile_n[ny * 32u + nx]), n0) < NORMAL_DOT_MIN)
                 continue;
-            float w1n = 1.0 / (1.0 + s1 * yrn.x);
+            float w1n = 1.0 / (1.0 + first * yrn.x);
             sum_wy += w1n * yrn.x;
             sum_w1 += w1n;
             cnt += 1u;
@@ -1624,7 +1630,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
         }
     }
-    float w1_0 = 1.0 / (1.0 + s1 * y0);
+    float w1_0 = 1.0 / (1.0 + first * y0);
     float w1_m = w1m_tile[gtid.y * 16u + gtid.x];
     float w2_0 = w2_tile[wy * 24u + wx];
     float w2_m = cnt_w2 > 0.0 ? (sum_w2 / cnt_w2) : w2_0;
@@ -2140,6 +2146,7 @@ pub(super) mod tests {
         fn inputs(&self) -> Inputs<'_> {
             Inputs {
                 samples: &self.samples,
+                shared: false,
                 rays: &self.rays,
                 ray_grid: self.extent,
                 material: &self.material,
@@ -2754,6 +2761,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         };
         let inputs = Inputs {
             samples: &textures.samples,
+            shared: false,
             rays: &textures.rays,
             ray_grid: textures.extent,
             material: &textures.material,
@@ -2810,6 +2818,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         );
         let inputs = |ray_grid| Inputs {
             samples: &textures.samples,
+            shared: false,
             rays: &owners,
             ray_grid,
             material: &textures.material,

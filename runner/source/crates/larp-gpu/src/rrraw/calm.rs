@@ -136,7 +136,7 @@ impl Kept {
     pub(super) fn new(device: &ID3D12Device, extent: [u32; 2]) -> Result<Self, &'static str> {
         check_extent(extent)?;
         Ok(Self {
-            lights: [picture(device, extent)?, picture(device, extent)?],
+            lights: [picture(device, extent, LIGHT, REST)?, picture(device, extent, LIGHT, REST)?],
             tally: hit::make_buffer(device, u64::from(TALLY) * 4, D3D12_HEAP_TYPE_DEFAULT,
                 D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)?,
             readback: hit::make_buffer(device, u64::from(TALLY) * 4, D3D12_HEAP_TYPE_READBACK,
@@ -147,7 +147,10 @@ impl Kept {
     }
 }
 
-fn picture(device: &ID3D12Device, size: [u32; 2]) -> Result<ID3D12Resource, &'static str> {
+/// A picture of ours that passes write and read, resting in the state `rest`.
+pub(super) fn picture(
+    device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT, rest: D3D12_RESOURCE_STATES,
+) -> Result<ID3D12Resource, &'static str> {
     let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -155,16 +158,16 @@ fn picture(device: &ID3D12Device, size: [u32; 2]) -> Result<ID3D12Resource, &'st
         Height: size[1],
         DepthOrArraySize: 1,
         MipLevels: 1,
-        Format: LIGHT,
+        Format: format,
         SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
         Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
         ..Default::default()
     };
     let mut resource: Option<ID3D12Resource> = None;
     // SAFETY: a plain texture of a format every card can write.
-    unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, REST, None, &mut resource) }
-        .map_err(|_| "a picture of the water's light could not be made")?;
-    let resource = resource.ok_or("a picture of the water's light was not made")?;
+    unsafe { device.CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, rest, None, &mut resource) }
+        .map_err(|_| "a picture of the reflections' light could not be made")?;
+    let resource = resource.ok_or("a picture of the reflections' light was not made")?;
     crate::hostmem::committed(crate::hostmem::Pool::RayReconstruction, &heap, &resource);
     Ok(resource)
 }

@@ -97,6 +97,35 @@ specks stay out. Cost: one 3x3 read in the guide pass that already runs, well un
 broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: the club
 with the switch both ways, and Raw off for comparison.
 
+## Raw reflections with the title's own ray filter (31 December)
+
+Extra choice beside Raw, off by default: live switch `raw_game_filter` (`OMEGA_RAW_GAME_FILTER=1`, or "Test:
+raw_game_filter" in F1), `rrraw/reuse.rs`. **Not compiled**: the shaders pass FXC; the cargo build, the unit tests and the
+policy check are still to run. Raw itself, the defaults and the presets are as before. Between a solid surface's rays and
+the picture the title runs (read from its shaders):
+
+| Step | What it corrects | With Raw |
+|---|---|---|
+| Prepass, cull, screen-space hits | which pixels trace a ray, and where to | every pixel traces |
+| `SpatialFilter` | one random ray a pixel: a pixel takes the neighbours' rays that fit its own mirror lobe, bright ones counting less | left out; **back with this switch**, 8 neighbours within 9 pixels at 720 lines |
+| `TemporalResolve1/2` | noise over time: the frame before, held to what is around the pixel | left out, stays out: Ray Reconstruction keeps its own history, two would smear |
+| `VarianceFilter`, `BilateralBlur`, `UpdateHistory` | noise where that history is short | left out, stays out: a plain blur, tied to that history |
+| `UpscaleOpaque` | the half-size grid of a console | not needed at the full size |
+| Material masks | the edge between rays and light probes | runs, with the title's soft edge (`soft_reflection_edge`) |
+
+Water has a filter over time only at the full size: `water_calm` is that one. Glass has its own ray alone.
+The switch takes over the first of the two times the energy pass weighs bright rays down. It needs the distance and
+likelihood of this frame's rays; if the trace is not stamped with this frame, each pixel keeps its own ray.
+In a small simulation without the denoiser (made-up floor and room, 8 neighbours) the noise fell by 36 % at
+roughness 0.1, 55 % at 0.2 and 57 % at 0.3; edges in the mirror image lost 5 to 7 % of their steepness (15 % at 0.38), and
+below 0.05 nothing changed. Light rose by 1 to 9 %, as weighed for the screen.
+It replaces none of the other fixes: on a bumpy polished floor lone bright pixels stayed (4.3 to 4.2 %), because each
+bump really mirrors something else, so `reflection_dots` stays on with it; it does not touch water (`water_calm`,
+`water_steady`); and `rr_light_lines` is about lamps seen directly. Cost, estimated and not measured: 0.3 to 0.6 ms at
+1280x720, 0.7 to 1.4 ms at 1920x1080. Left to check: `rrraw_shared` and `rrraw_a_mirror` tests, `rrraw_time_of_shared_rays`
+(`--ignored`), then in game `rays shared so far` in the play log (frames close to `of`; 0 means the trace is drawn too
+late and the switch does nothing), rough floors and wet roads with the switch both ways, blotches that crawl.
+
 ## Sparkling dots in glossy floors (31 December)
 
 In a car park by day the dark floor was full of small white and yellow dots where it mirrors the bright openings
