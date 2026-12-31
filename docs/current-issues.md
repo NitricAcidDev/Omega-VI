@@ -2,7 +2,7 @@
 
 ## Flickering sun shadows (30 December)
 
-Uncompiled, on local branch `sun-shadows`. PS5 Pro mode writes `rt_directional_shadows = low`, the
+Built and installed for a test on 31 December, not looked at in the game yet. PS5 Pro mode writes `rt_directional_shadows = low`, the
 console's level, and a file that names Low keeps it (Omega's Medium default is only for a file that
 leaves it out). At Low the sun's ray-traced shadows take fewer rays and no leaf shapes: grainy edges
 that flicker as the camera or leaves move. v4.1.0 traced Low at Medium; that is now off by default
@@ -43,7 +43,12 @@ line over a long session, and what in the title fills the heap.
 presenting (24, 26, 27 and 29 December; flip metering was already off). On 29 December it came 3 s after six focus
 changes in 90 s, each of which turned DLSS-G off and on again without the settling that the ordinary off path does.
 Focus regained now keeps DLSS-G running and only restarts its history (`LARP_DLSSG_FOCUS_REARM=1` restores the
-re-arm), and every re-arm settles first. Left to check: no crash while another window takes focus during play.
+re-arm), and every re-arm settles first. That was not the whole cause: on 31 December it came again with both changes
+in, 10 s after a save had loaded, frame generation 4x, no focus change, game heap at 1,014 of 1,683 MB. The present on
+the pacing thread runs the driver's housekeeping (`+0xb17100`), which throws old entries out of a cache; one entry's
+owner was null. What emptied it is unknown: the dump is written 8 s later, so the other threads' stacks do not show it.
+Seen only on that thread so far, so frame generation off should avoid it. Left: make it happen on purpose (loading a
+save again and again with frame generation 4x), then try the present under the pipeline bind lock.
 
 **Fail-fast in `SetPipelineState`** (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min; 8 to 24 December
 before). Every layer bind already takes one lock, so the binds left that can meet a title-list bind in the driver are
@@ -54,7 +59,7 @@ are still not covered. Left to check: no recurrence over several sessions, and t
 
 ## Thin light strips broken into dashes (30 December)
 
-Lit tubes in a club showed as jagged, broken lines (branch `rr-light-lines`, uncompiled). At 1280x720 such a line
+Lit tubes in a club showed as jagged, broken lines (built and installed for a test on 31 December, off by default). At 1280x720 such a line
 is one or two pixels wide. With raw reflections Ray Reconstruction gets no current colour bias mask at all (play log:
 `rr=true raw=true source=None`): the luminance fallback is left out so that lone bright reflection specks keep
 their history, and the title's own mask is not found. Without Raw the fallback marks such lines, and on the console
@@ -62,7 +67,7 @@ the title's temporal upscaler has its own reactive mask, so both should show the
 Fix: live switch `rr_light_lines` (F1 > Advanced, `OMEGA_RR_LIGHT_LINES=1`, off by default) gives Ray
 Reconstruction, with Raw on, a mask of thin bright lines only: bright along one direction and dark across it. Lone
 specks stay out. Cost: one 3x3 read in the guide pass that already runs, well under 0.1 ms. Risk: a line that is
-broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: build, the club
+broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: the club
 with the switch both ways, and Raw off for comparison.
 
 ## Volumetric fog (30 December)
