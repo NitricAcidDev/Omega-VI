@@ -160,6 +160,15 @@ Still open:
   (`OMEGA_WATER_CALM=0`, or "Test: water_calm" in F1). The play log counts it: `water evened out so far`.
   Keeping the rays in a mirror picture (`OMEGA_WATER_MIRROR`) lost in the offline harbour test and is gone.
   Still different from Raw off: Ray Reconstruction gets no motion of what is mirrored.
+- **Lamps on night water still fall apart into spots that change every frame (31 December).** Seen in a
+  recording from a balcony over the water with `water_calm` on: clearest while the camera moves, in the
+  middle distance. Likely cause: the title's numbers hold the frame before to the nine rays around a
+  pixel, and a small lamp is met by one ray in dozens, so what was known of it is mostly thrown away.
+  `water_steady` looks three pixels around instead of one and keeps 0.8 of the frame before instead of
+  0.5 (`OMEGA_WATER_STEADY=0`, or "Test: water_steady" in F1; needs `water_calm`). **Not compiled.** In a
+  small simulation without the denoiser the change from frame to frame fell by 60 % standing and walking
+  and 30 % turning, somewhat softer while moving. Compare with `bench/tests/water-balcony.json`; watch
+  for trails behind boats and lamps that move, and for softer reflections. The pass costs a little more.
 - **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
   frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.

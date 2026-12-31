@@ -1191,7 +1191,7 @@ fn record_layer(
         let reads = [&water.hit, &water.depth, &water.exposure].map(|read| (&read.copy, read.binding));
         let access = readable(list, reads)?;
         let present = crate::queue::presented();
-        let step = calm::step(kept, present, water.inputs(inputs()), targets, extent, keep, tint, [calm::BEFORE, calm::SPREAD])?;
+        let step = calm::step(kept, present, water.inputs(inputs()), targets, extent, keep, tint, calm::how())?;
         Ok::<_, &'static str>((calm::plan(kept, step, extent)?, access))
     });
     profile::look(list, layer, pass.reads(), layered.extent);

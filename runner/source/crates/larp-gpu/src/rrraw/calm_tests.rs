@@ -8,8 +8,6 @@ use windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_STATE_UNORDERED_ACCESS 
 
 const NEAR: f32 = 0.1;
 const EXPOSURE: f32 = 1.6;
-/// As the title filters.
-const AS_TITLE: [f32; 2] = [BEFORE, SPREAD];
 const NO_RAY: u32 = u32::MAX;
 
 fn half(x: f32) -> u16 {
@@ -93,7 +91,7 @@ impl Bench {
 
     /// Records the pass over a frame: what is read back has the packed light of every pixel, which
     /// was `there` before.
-    fn even(&mut self, kept: &Kept, present: u64, rays: &Rays<'_>, views: &Views, on_card: bool, how: [f32; 2], there: u32) -> Readback {
+    fn even(&mut self, kept: &Kept, present: u64, rays: &Rays<'_>, views: &Views, on_card: bool, how: How, there: u32) -> Readback {
         let (f, size) = (&mut self.f, rays.size);
         let samples = bytes_u32(rays.light.iter().flat_map(|c| [c[0], c[1], c[2], 1.0]).map(f32::to_bits));
         let samples = f.texture(size, DXGI_FORMAT_R32G32B32A32_FLOAT, 16, &samples, READ, false);
@@ -219,6 +217,37 @@ fn rrraw_calm_water_holds_a_lone_bright_ray_back_and_a_gap_or_a_turn_of_the_swit
     assert!(at[6] > at[1], "{at:?}");
 }
 
+/// A small lamp is met by one ray in a few dozen, by others in every frame. Looking farther around
+/// keeps what was seen of it.
+#[test]
+fn rrraw_steady_water_changes_less_where_few_rays_meet_a_lamp() {
+    const FRAMES: usize = 14;
+    let mut b = Bench::new();
+    let size = STILL.size.map(|n| n as u32);
+    let mut random = Random::new(21);
+    let ponds: Vec<_> = (0..FRAMES).map(|_| {
+        let mut pond = Pond::new(0.02);
+        pond.light.iter_mut().for_each(|c| if random.next() < 0.04 { *c = [6.0; 3] });
+        pond
+    }).collect();
+    let views = Views::of(&STILL, &STILL);
+    let [title, steady] = [AS_TITLE, STEADY].map(|how| {
+        let kept = Kept::new(&b.f.device, size).unwrap();
+        let shown: Vec<_> = ponds.iter().enumerate()
+            .map(|(n, pond)| b.even(&kept, 10 + n as u64, &pond.rays(), &views, false, how, 0)).collect();
+        (shown, kept)
+    });
+    b.f.run();
+    let [title, steady] = [title, steady].map(|(shown, _)| {
+        let frames: Vec<_> = shown[FRAMES - 6..].iter().map(light).collect();
+        let mean = frames.iter().flatten().map(|c| c[0]).sum::<f32>() / (6 * ponds[0].light.len()) as f32;
+        (flash(&frames), mean)
+    });
+    println!("flash and light: as the title {title:?} steady {steady:?}");
+    assert!(steady.0 < 0.7 * title.0, "{steady:?} {title:?}");
+    assert!(steady.1 > 0.5 * title.1, "the lamp is still there: {steady:?} {title:?}");
+}
+
 #[test]
 fn rrraw_calm_water_takes_its_numbers_from_the_card_or_as_told_alike() {
     let mut b = Bench::new();
@@ -292,7 +321,7 @@ fn texels(world: &World, view: &View, time: f32, seed: u64) -> Vec<Texel> {
 }
 
 /// The rays of the harbour's water, evened out.
-fn evened(b: &mut Bench, kept: &Kept, present: u64, [now, then]: [&View; 2], told: &[Texel], how: [f32; 2]) -> Readback {
+fn evened(b: &mut Bench, kept: &Kept, present: u64, [now, then]: [&View; 2], told: &[Texel], how: How) -> Readback {
     let of = |f: &dyn Fn(&Texel) -> f32| told.iter().map(f).collect::<Vec<_>>();
     let owners: Vec<_> = told.iter().map(|p| if p.water { 0x8000_0000 } else { NO_RAY }).collect();
     let rays = Rays {
@@ -412,7 +441,7 @@ fn save(name: &str, [wide, high]: [usize; 2], parts: &[&[V3]]) {
 struct Way {
     name: &'static str,
     /// The water evened out so; none: its own rays.
-    how: Option<[f32; 2]>,
+    how: Option<How>,
     /// The water has no depth of its own in what the denoiser is told, as in the title's depth.
     no_depth: bool,
     /// The denoiser is told how what is mirrored moves.
@@ -436,7 +465,8 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
         Way { name: "own rays, no depth, motion", no_depth: true, motion: true, ..own },
         Way { name: "as the title", how: Some(AS_TITLE), no_depth: true, ..own },
         Way { name: "as the title, motion", how: Some(AS_TITLE), no_depth: true, motion: true, ..own },
-        Way { name: "more of before, motion", how: Some([0.8, 1.0]), no_depth: true, motion: true, ..own },
+        Way { name: "more of before, motion", how: Some(How { before: 0.8, ..AS_TITLE }), no_depth: true, motion: true, ..own },
+        Way { name: "steady", how: Some(STEADY), no_depth: true, ..own },
     ];
     let host = crate::host::host().unwrap();
     let world = world();

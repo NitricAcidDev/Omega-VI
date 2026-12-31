@@ -34,6 +34,36 @@ pub(super) fn on() -> bool {
 /// around the pixel: the title's own numbers.
 pub(super) const BEFORE: f32 = 0.5;
 pub(super) const SPREAD: f32 = 1.0;
+/// How far around the pixel it looks for that, in pixels.
+const AROUND: u32 = 1;
+/// The same three for steadier water ([`how`]).
+const STEADY: How = How { before: 0.8, spread: SPREAD, around: 3 };
+pub(super) const AS_TITLE: How = How { before: BEFORE, spread: SPREAD, around: AROUND };
+
+/// How water is evened out: the part of the frame before, the deviations it may be off, and how far
+/// around the pixel (at most [`FARTHEST`]) those are taken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct How {
+    pub before: f32,
+    pub spread: f32,
+    pub around: u32,
+}
+
+/// What the pass has of the pixels around its group.
+const FARTHEST: u32 = 3;
+
+/// `OMEGA_WATER_STEADY=0`: water is evened out with the title's own numbers.
+///
+/// Those hold the frame before to the nine rays around the pixel. A small lamp is met by one ray in
+/// dozens, so most frames none of the nine met it and what was known of it is thrown away: its
+/// mirror image falls apart into spots that are others in every frame. The title spreads what is
+/// left over its neighbours behind this, which raw mode leaves out. Looking three pixels around finds
+/// the lamp in most frames, and more of the frame before then holds it still.
+pub(super) fn how() -> How {
+    static STEADIER: crate::playtest::Trial =
+        crate::playtest::Trial::by_hand("water_steady", "OMEGA_WATER_STEADY", true);
+    if STEADIER.on() { STEADY } else { AS_TITLE }
+}
 
 /// Where the title's program reads how far a depth is and the way through a place in the picture,
 /// and how much of that buffer.
@@ -183,7 +213,7 @@ pub(super) fn step<'a>(
     extent: [u32; 2],
     keep_mask: u16,
     tint: f32,
-    [before, spread]: [f32; 2],
+    how: How,
 ) -> Result<Step<'a>, &'static str> {
     let ([samples, owners], [first, second], layer) =
         layers::bindings(layers::Layer::Water, inputs.layer, targets, extent, keep_mask, tint)?;
@@ -202,8 +232,10 @@ pub(super) fn step<'a>(
     let gone = present.saturating_sub(kept.last.swap(present, Relaxed)) > FORGET;
     let turn = kept.turn.fetch_add(1, Relaxed);
     let [next, last] = [turn & 1, turn & 1 ^ 1].map(|which| &kept.lights[which as usize]);
-    words[5] = if gone { 0.0 } else { before }.to_bits();
-    words[6] = spread.to_bits();
+    words[5] = if gone { 0.0 } else { how.before }.to_bits();
+    words[6] = how.spread.to_bits();
+    // Behind the first row of the eye, which has three numbers.
+    words[15] = how.around.clamp(1, FARTHEST);
     Ok(Step {
         reads: [
             samples, owners, ReadView::texture(inputs.hit, DXGI_FORMAT_R16G16_FLOAT), depth, exposure, scales, eye, back,
@@ -306,6 +338,7 @@ fn pass() -> Result<&'static ComputePass, &'static str> {
 pub(super) fn prepare() -> Result<(), &'static str> {
     // (It can be turned on while the game runs.)
     on();
+    how();
     pass().map(|_| ())
 }
 
@@ -321,7 +354,9 @@ cbuffer Set : register(b0) {
     uint on_card;       // 1: the scales, 2: the eye, 4: the way back are in their buffers, not here
     float2 told_scales;
     float2 told_depth;
-    float4 told_eye_x, told_eye_y, told_eye_z;
+    float3 told_eye_x;
+    uint around;        // how far around a pixel the frame before is held to, 1 to 3
+    float4 told_eye_y, told_eye_z;
     float4 told_back_x, told_back_y, told_back_w;
 };
 Texture2D<float4> samples : register(t0);
@@ -340,9 +375,9 @@ RWBuffer<uint> tally : register(u3);
 "#,
     layers::own_ray!(),
     r#"
-// The group's pixels and one more on every side: their light by how much it counts, and whether
+// The group's pixels and three more on every side: their light by how much it counts, and whether
 // there is any.
-groupshared float4 rays[100];
+groupshared float4 rays[196];
 groupshared uint water_here;
 groupshared uint followed_here;
 
@@ -361,7 +396,7 @@ float4 before(int2 p, float tone) {
     float depth = depth_in[p];
     if (!(before_part > 0.0) || !(depth > 0.0)) return 0.0;
     float2 deep = (on_card & 2u) != 0u ? asfloat(eye_in.Load2(8)) : told_depth;
-    float3 eye[3] = { told_eye_x.xyz, told_eye_y.xyz, told_eye_z.xyz };
+    float3 eye[3] = { told_eye_x, told_eye_y.xyz, told_eye_z.xyz };
     if ((on_card & 2u) != 0u) {
         eye[0] = asfloat(eye_in.Load3(16));
         eye[1] = asfloat(eye_in.Load3(28));
@@ -421,32 +456,33 @@ void main(uint3 gid : SV_GroupID, uint3 at : SV_GroupThreadID, uint3 id : SV_Dis
         followed_here = 0u;
     }
     [unroll]
-    for (uint cell = 0u; cell < 2u; ++cell) {
+    for (uint cell = 0u; cell < 4u; ++cell) {
         uint n = flat + cell * 64u;
-        if (n >= 100u) continue;
+        if (n >= 196u) continue;
         float3 color;
-        bool has = own_ray(int2(gid.xy * 8u) - 1 + int2(n % 10u, n / 10u), color);
+        bool has = own_ray(int2(gid.xy * 8u) - 3 + int2(n % 14u, n / 14u), color);
         rays[n] = has ? float4(weighed(max(color, 0.0) * scales.x, tone), 1.0) : 0.0;
     }
     GroupMemoryBarrierWithGroupSync();
 
     int2 p = int2(id.xy);
-    uint middle = at.y * 10u + at.x + 11u;
+    uint middle = at.y * 14u + at.x + 45u;
     float3 mine = rays[middle].rgb;
     if (rays[middle].a != 0.0) {
         float3 sum = mine;
         float3 squares = mine * mine;
         float3 light = mine;
         float2 of = 1.0;
-        [unroll]
-        for (int y = -1; y <= 1; ++y) {
-            [unroll]
-            for (int x = -1; x <= 1; ++x) {
-                float4 ray = rays[int(middle) + y * 10 + x];
+        int far = clamp(int(around), 1, 3);
+        [loop]
+        for (int y = -far; y <= far; ++y) {
+            [loop]
+            for (int x = -far; x <= far; ++x) {
+                float4 ray = rays[int(middle) + y * 14 + x];
                 if ((x == 0 && y == 0) || ray.a == 0.0) continue;
                 sum += ray.rgb;
                 squares += ray.rgb * ray.rgb;
-                float share = 0.01 / (1.0 + 10.0 * float(x * x + y * y));
+                float share = max(abs(x), abs(y)) > 1 ? 0.0 : 0.01 / (1.0 + 10.0 * float(x * x + y * y));
                 light += ray.rgb * share;
                 of += float2(1.0, share);
             }
