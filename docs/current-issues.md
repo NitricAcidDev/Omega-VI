@@ -8,7 +8,8 @@ sound files wait in the shared storage queue behind models and textures, up to 1
 outside menus with 90 or more dry Opus streams (`gaps`) had a sound read waiting over 500 ms. Sounds-first (V1374) only helped a sound
 at the front of its queue, and the helpers new in V1374 could hold eight reads each while standing still on a busy
 processor. Now what stands before a sound in its queue goes first with it, no handful is taken while a sound waits, and
-deep helpers take one read at a time (`OMEGA_SOUND_FIRST=0`: off). Not compiled yet.
+deep helpers take one read at a time (`OMEGA_SOUND_FIRST=0`: off). Built 31 December: in one city drive
+the longest wait per 30 s was 5 to 37 ms, before 64 to 690; textures came as fast.
 
 What began it is likely, not proven: a8b84e0e (detailed models from twice as far, on by default) first ran in V1321.
 Waits over 500 ms: none in 18 windows of V1291, about 3 % of 466 in V1321. Left: play, then read `told_late`,
@@ -20,8 +21,8 @@ Waits over 500 ms: none in 18 windows of V1291, about 3 % of 466 in V1321. Left:
 With native keys on, photo mode's Save photo wrote PNGs to `mod-data\native-binds\photos` (three on 31 December,
 FPS line included) and nothing to `Pictures\Omega VI`, where the launcher's gallery looks. The native keys module took the
 title's screenshot call before the runner's own export saw it; phone photos do not use that call. It now asks the
-runner first and copies the screen only when the runner refuses, into the same exports folder. Not compiled yet. Left:
-build, then save a photo with native keys on: a `Photo Studio` PNG in Pictures without the FPS line, and
+runner first and copies the screen only when the runner refuses, into the same exports folder. Built 31 December. Left:
+save a photo with native keys on: a `Photo Studio` PNG in Pictures without the FPS line, and
 `Photo Studio screenshot saved` in the log.
 
 ## Flickering sun shadows (30 December)
@@ -55,13 +56,12 @@ title's own break (`0x4fac3c0` gets no memory, `0x2219620` stops on int3), not t
 report says "Game Virtual" 1,225.7 of 1,228.9 MB, against 922 to 1,067 MB in eleven crashes within the first hour.
 The heap is fixed at start from a table (`0x6186250`, rows of 0x50 bytes, Series S then Series X; entry 0 is the game
 heap, 1,162 and 1,172 MiB). The runner now adds 512 MiB to both rows before the title runs
-(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). From the crash reports, about 1,000 to
-1,070 MB after the first hour and full after five to six, it fills by roughly 30 to 55 MB an hour, so the extra room should
-last 10 to 18 hours more: later, not gone. The runner now logs its use once a minute ("title memory: how full the game
-heap is"). The two-hour benchmark of 31 December does not show a leak: it flew seven areas one after the other, ten times
-each, and the commit rose from 21.5 to 25.3 GB when the area changed, not while one was repeated (the card's memory, 7.5
-to 9.2 GB, is part of it). Four hours of normal play rose by about 2.5 GB, half of it on the card. Left to check: the new
-line over a long session, and what in the title fills the heap.
+(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). The runner now logs its use
+once a minute ("title memory: how full the game heap is"). In 2 h 33 min of play on 31 December it stayed between about
+1,036 and 1,117 MB, so it does not fill steadily: something particular filled it in the two long sessions, and how much
+longer the extra room lasts is unknown. The two-hour benchmark shows no leak either: it flew seven areas one after the
+other, ten times each, and the commit rose from 21.5 to 25.3 GB when the area changed, not while one was repeated. Left:
+the line's jumps in a session that ends full.
 
 **Driver access violation with frame generation.** `nvwgf2umx.dll+0xb1722c` on Streamline's pacing thread while
 presenting (24, 26, 27 and 29 December; flip metering was already off). On 29 December it came 3 s after six focus
@@ -72,7 +72,7 @@ in, 10 s after a save had loaded, frame generation 4x, no focus change, game hea
 the pacing thread runs the driver's housekeeping (`+0xb17100`), which throws old entries out of a cache; one entry's
 owner was null. The driver code that puts a recompiled shader in its older form's place writes the same cache, so its
 background compiler is the first suspect. Not proven: the dump is written 8 s later, so the other threads' stacks do not show it.
-Seen only on that thread so far, so frame generation off should avoid it. Written, not compiled: while DLSS
+Seen only on that thread so far, so frame generation off should avoid it. Built into the 31 December build, unproven: while DLSS
 generates frames the driver is told every 10 s that it has measured enough (`driverwork.rs`, from mandy; live switch
 `driver_work`, on, `OMEGA_DRIVER_WORK=0`); there it cost no frame rate, but the driver works more for a while. Left:
 count crashes with and without it over repeated loads of a save with frame generation 4x.
@@ -100,8 +100,8 @@ with the switch both ways, and Raw off for comparison.
 ## Raw reflections with the title's own ray filter (31 December)
 
 Extra choice beside Raw, off by default: live switch `raw_game_filter` (`OMEGA_RAW_GAME_FILTER=1`, or "Test:
-raw_game_filter" in F1), `rrraw/reuse.rs`. **Not compiled**: the shaders pass FXC; the cargo build, the unit tests and the
-policy check are still to run. Raw itself, the defaults and the presets are as before. Between a solid surface's rays and
+raw_game_filter" in F1), `rrraw/reuse.rs`. Built 31 December: tests
+pass and rays were shared in 1801 of 1802 frames of a short check; its look and its cost at 720p are open. Raw itself, the defaults and the presets are as before. Between a solid surface's rays and
 the picture the title runs (read from its shaders):
 
 | Step | What it corrects | With Raw |
@@ -137,10 +137,9 @@ Reconstruction keeps the lone pixels. 16x anisotropic filtering may add to it, a
 slanted floor. The water filter does not cover floors, and keeping more of the frame before would keep these dots too.
 Fix: live switch `reflection_dots` (`OMEGA_REFLECTION_DOTS=0`, or "Test: reflection_dots" in F1) in the opaque pass
 (`rrraw/energy.rs`). Where much of the light around a pixel is in lone pixels, the pixel takes 85 % of its light from
-its surroundings; the total light stays. Mirrors, edges, lines and lamps keep their own rays. **Not compiled**: the
-shader compiles with FXC; the unit test, the cargo build and the policy check are still to run. In a small simulation
-without the denoiser the unevenness of scattered dots fell by about 80 % and the light changed by at most 3 %. Cost: an
-estimate of 0.1 to 0.3 ms; measure with `rrraw_energy_time_at_720p`. Left to check: the car park with the switch both
+its surroundings; the total light stays. Mirrors, edges, lines and lamps keep their own rays. Built 31 December,
+tests pass, 0.26 to 0.29 ms more a frame at 720p, look not judged. In a small simulation
+without the denoiser the unevenness of scattered dots fell by about 80 % and the light changed by at most 3 %. Left to check: the car park with the switch both
 ways, wet roads at night, and that polished floors do not look flat. It does nothing with `OMEGA_RAW_ROUGH_MEAN=1`, and
 `OMEGA_RAW_FAST_ENERGY=1` has no effect while it is on.
 
@@ -218,7 +217,7 @@ Still open:
   middle distance. Likely cause: the title's numbers hold the frame before to the nine rays around a
   pixel, and a small lamp is met by one ray in dozens, so what was known of it is mostly thrown away.
   `water_steady` looks three pixels around instead of one and keeps 0.8 of the frame before instead of
-  0.5 (`OMEGA_WATER_STEADY=0`, or "Test: water_steady" in F1; needs `water_calm`). **Not compiled.** In a
+  0.5 (`OMEGA_WATER_STEADY=0`, or "Test: water_steady" in F1; needs `water_calm`). Built 31 December, tests pass, look not judged. In a
   small simulation without the denoiser the change from frame to frame fell by 60 % standing and walking
   and 30 % turning, somewhat softer while moving. Compare with `bench/tests/water-balcony.json`; watch
   for trails behind boats and lamps that move, and for softer reflections. The pass costs a little more.
