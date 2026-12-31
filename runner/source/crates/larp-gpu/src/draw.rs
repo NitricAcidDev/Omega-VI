@@ -13814,7 +13814,7 @@ impl State {
                 named: &table_plan.named,
                 bits: &table_plan.named_bits,
                 picks,
-                slot_bits: (!table_plan.every_slot).then_some(table_plan.slot_bits.as_slice()),
+                slot_bits: (!table_plan.every_slot).then_some(table_plan.slot_bits()),
             };
             let reach = (table_plan.named.len() as u32).max(picks.last().map_or(0, |&k| k + 1));
             // A transient bind can read its half views directly. A persistent
@@ -13902,7 +13902,7 @@ impl State {
             }
             if takes_slots && cached_own.is_none() {
                 viewed.extend(built.bytes.iter().filter_map(|&k| {
-                    let slot = table_plan.slot_bits.get(k as usize / 64).is_some_and(|w| w & 1 << (k % 64) != 0);
+                    let slot = table_plan.slot_bits().get(k as usize / 64).is_some_and(|w| w & 1 << (k % 64) != 0);
                     if !(table_plan.every_slot || slot) || !reads.has(k) {
                         return None;
                     }
