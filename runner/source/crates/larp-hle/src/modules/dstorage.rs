@@ -899,10 +899,12 @@ fn scheduler() -> Option<&'static Scheduler> {
             explicit.is_some(),
             policy.topology_v2,
         );
+        // Room for the deep helpers' handles behind the others' (most [`deep_helpers`] gives: 16).
+        let readers = workers + burst + 16;
         let mut slot = 0;
         let (started, burst_started) = spawn_workers(workers, burst, |i, helper| {
             let name = if helper { format!("dstorage burst {i}") } else { format!("dstorage {i}") };
-            let reader = (slot, workers + burst);
+            let reader = (slot, readers);
             let started = std::thread::Builder::new()
                 .name(name)
                 .spawn(move || {
@@ -931,8 +933,14 @@ fn scheduler() -> Option<&'static Scheduler> {
                 std::thread::Builder::new()
                     .name(format!("dstorage deep {i}"))
                     .spawn(move || {
-                        // Past the reopened handles' slots: these share the file's own handle.
-                        READER_SLOT.set((slot, workers + burst));
+                        // A handle of its own, as the others have: on the shared one, opened for
+                        // overlapped reads, Windows managed 3600 reads of 80 KB a second against
+                        // 6000 (measured by yotikz 4.5.7, Kosko4578, GPL-3.0-or-later).
+                        // `OMEGA_STREAM_HELPER_HANDLES=0`: past the slots, on the shared one.
+                        static OWN: larp_gpu::playtest::Trial = larp_gpu::playtest::Trial::per_start(
+                            "stream_helper_handles", "OMEGA_STREAM_HELPER_HANDLES", true,
+                        );
+                        READER_SLOT.set((if OWN.on() { slot } else { usize::MAX }, readers));
                         work(scheduler, Role::Deep, slot, false);
                     })
                     .is_ok()

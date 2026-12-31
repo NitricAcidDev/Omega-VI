@@ -1208,6 +1208,22 @@ fn input_ready(context: Context, voice: &mut Voice, tuning: &Tuning, valid: u32)
     false
 }
 
+/// Gives the input just used up back to the title. The one already waiting is then the next to
+/// play: left as the current one, a refill of this slot that came before the decoder looked again
+/// played first, and the waiting piece was skipped. From Coroq 1.3 (GPL-3.0-or-later).
+///
+/// `OMEGA_XMA_INPUT_ORDER=0` (switch `xma_input_order`): as before.
+fn hand_back(context: Context, voice: &mut Voice, current: u32) {
+    static ORDER: larp_gpu::playtest::Trial =
+        larp_gpu::playtest::Trial::by_hand("xma_input_order", "OMEGA_XMA_INPUT_ORDER", true);
+    context.set_field(0, 20 + current, 1, 0);
+    if ORDER.on() && context.field(0, 20 + (1 - current), 1) != 0 {
+        voice.frame_cursor = xma::PacketCursor::default();
+        context.set_field(4, 31, 1, 1 - current);
+        context.set_field(2, 0, 26, 0);
+    }
+}
+
 /// Decodes the next frame into the voice's PCM queue.
 fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
     let valid = context.field(0, 20, 2);
@@ -1243,8 +1259,8 @@ fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
     let Some(frame) = frame else {
         // This input is used up. A refill of the same slot starts from its first packet.
         voice.frame_cursor = xma::PacketCursor::default();
-        context.set_field(0, 20 + current, 1, 0);
         context.set_field(2, 0, 26, 0);
+        hand_back(context, voice, current);
         return true;
     };
     let decoder = voice.decoder.get_or_insert_with(|| xma::Decoder::new(channels, context.sample_rate()));
@@ -1288,10 +1304,10 @@ fn decode(context: Context, voice: &mut Voice, tuning: &Tuning) -> bool {
         voice.skip = skip;
         voice.frame_cursor = xma::PacketCursor::default();
     }
-    if next == 0 {
-        context.set_field(0, 20 + current, 1, 0);
-    }
     context.set_field(2, 0, 26, next as u32);
+    if next == 0 {
+        hand_back(context, voice, current);
+    }
     true
 }
 
