@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -16,6 +17,40 @@ internal static class VirageRun
 
     internal static bool Supported(string? version) =>
         Version.TryParse(version?.TrimStart('v'), out var number) && number.Major == 1 && number >= Version.Parse(MinimumVersion);
+
+    private const string ReleasesPage = "https://github.com/VIrage-bench/VIrage/releases";
+
+    /// The newest VIrage tag, kept for a few hours in <paramref name="cache"/>. It comes from where
+    /// releases/latest redirects, not from the API, so it does not use GitHub's hourly allowance.
+    /// <paramref name="client"/> must not follow redirects. A failed look keeps the last answer.
+    internal static async Task<string?> LatestAsync(HttpClient client, string cache, DateTimeOffset now)
+    {
+        string? known = null;
+        try
+        {
+            if (File.Exists(cache) && File.ReadAllText(cache).Split(' ') is [var tag, var at] &&
+                DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var when))
+            {
+                known = tag;
+                if (when <= now && now - when < ModReleaseCheck.Fresh) return tag;
+            }
+            using var request = new HttpRequestMessage(HttpMethod.Head, ReleasesPage + "/latest");
+            request.Headers.UserAgent.ParseAdd("OmegaLauncher/1.0");
+            using var response = await client.SendAsync(request);
+            string location = response.Headers.Location?.OriginalString ?? "";
+            if (!location.StartsWith(ReleasesPage + "/tag/v", StringComparison.Ordinal)) return known;
+            string latest = location[(ReleasesPage + "/tag/").Length..];
+            if (!Version.TryParse(latest.TrimStart('v'), out _)) return known;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(cache))!);
+            File.WriteAllText(cache, latest + " " + now.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            return latest;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        {
+            return known;
+        }
+    }
 
     internal sealed record Scene(string Id, string Route, string Name, BenchSpots.Spot? Spot = null)
     {

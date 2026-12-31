@@ -231,7 +231,7 @@ internal sealed partial class Backend
                     string commit = await LatestMainCommitAsync();
                     if (!string.IsNullOrEmpty(built) && commit.StartsWith(built, StringComparison.OrdinalIgnoreCase))
                         return (Count: (int?)0, Tag: (string?)null, NightlyCommit: (string?)commit, NightlyBuild: (int?)null, RollBack: (bool?)null);
-                    var release = await StandaloneRelease.FindNightlyAsync(UpdateClient, commit, CancellationToken.None);
+                    var release = await StandaloneRelease.CheckNightlyAsync(UpdateClient, commit, CancellationToken.None);
                     return (Count: (int?)1, Tag: release?.Tag, NightlyCommit: (string?)commit, NightlyBuild: release?.Build, RollBack: (bool?)null);
                 }
                 var (tag, publishedCommit) = await LatestStableReleaseAsync();

@@ -28,7 +28,6 @@ internal sealed partial class Backend
     private const string PortWatchReportPage = "https://portwatch-vi.xyz/lab/#report";
 
     private bool viragePending;
-    private bool virageChecked;
     private string? latestVirage;
     private bool scenesUnpacked;
     private string? benchmarkMessage;
@@ -37,10 +36,9 @@ internal sealed partial class Backend
 
     private async Task CheckVirageAsync()
     {
-        virageChecked = true;
-        var release = await ModReleaseCheck.Read(ModReleaseClient, "VIrage-bench/VIrage");
-        if (release.Tag is null) return;
-        latestVirage = release.Tag;
+        string? latest = await VirageRun.LatestAsync(ModReleaseClient, Path.Combine(VirageHome, "latest.txt"), DateTimeOffset.UtcNow);
+        if (latest is null || latest == latestVirage) return;
+        latestVirage = latest;
         PushState();
     }
 
@@ -58,7 +56,6 @@ internal sealed partial class Backend
     private object BenchmarkState()
     {
         bool installed = VirageInstalled;
-        if (installed && !virageChecked) _ = CheckVirageAsync();
         string? version = installed ? ReadPinMarker(VirageVersionFile) : null;
         bool incompatible = installed && !VirageRun.Supported(version);
         return new

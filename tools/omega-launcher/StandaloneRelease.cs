@@ -78,6 +78,19 @@ internal static class StandaloneRelease
         return release is { Runner: not null, Launcher: not null } ? release : null;
     }
 
+    private static Release? nightlySeen;
+
+    /// The update check's look for a commit's Nightly. It runs every five minutes, so it reads the
+    /// release page, which has no hourly limit, and asks the API once, for the build number.
+    internal static async Task<Release?> CheckNightlyAsync(HttpClient client, string commit, CancellationToken cancel)
+    {
+        if (!ValidCommit(commit)) throw new InvalidDataException("Invalid Main commit.");
+        string tag = "nightly-" + commit;
+        if (nightlySeen?.Tag == tag) return nightlySeen;
+        if (await FindOnWebAsync(client, tag, cancel) is not { Runner: not null, Launcher: not null }) return null;
+        return nightlySeen = await FindNightlyAsync(client, commit, cancel);
+    }
+
     private static async Task<Release?> FindPublishedAsync(HttpClient client, string tag, CancellationToken cancel)
     {
         bool nightly = IsNightlyTag(tag);
