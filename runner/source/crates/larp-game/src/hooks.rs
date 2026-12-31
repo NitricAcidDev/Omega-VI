@@ -316,6 +316,11 @@ pub struct Capacities {
     /// six hours of play it is full and the next allocation breaks
     /// (`0x4fac3c0` -> `0x2219620`, int3).
     pub game_heap: [(usize, u64); 2],
+    /// Where the title keeps the pointer to the game heap's allocator object.
+    pub game_heap_allocator: usize,
+    /// The entries +0x60 and +0xE0 of that object's class: the bytes used (field +0x1238) and the
+    /// heap's size (field +0x1230), as the crash report prints them.
+    pub game_heap_getters: [usize; 2],
     /// `g_mem_wc_heap_allocator`, that heap's allocator object: +48 the
     /// heap's size, +88 the bytes handed out (what its entry +0x60
     /// returns), +128 the largest allocation made.
@@ -1753,6 +1758,8 @@ const HOOKS: &[Hooks] = &[Hooks {
     capacities: Some(Capacities {
         wc_heap: [(0x618_6268, 0x4FD0_0000), (0x618_62B8, 0x8970_0000)],
         game_heap: [(0x618_6258, 0x48A0_0000), (0x618_62A8, 0x4940_0000)],
+        game_heap_allocator: 0xAAD_45B8,
+        game_heap_getters: [0x88_C090, 0x88_C080],
         wc_heap_allocator: 0x71C_2808,
         // Four pushes and the frame's allocation.
         wc_heap_alloc: Function {

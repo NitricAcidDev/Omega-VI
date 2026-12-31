@@ -179,6 +179,7 @@ pub use host::{
     require_gameplay_device, set_frame_threads, vsync_status, window_input,
 };
 pub use hostmem::title_wc_heap;
+pub use ram::title_game_heap;
 pub use titleviews::title_memory_view;
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call
 /// that maps (`unmap` false) or takes away (true) a view of title memory,

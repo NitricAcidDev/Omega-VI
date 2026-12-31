@@ -178,6 +178,68 @@ pub(crate) fn giving() -> bool {
     GIVING.load(Relaxed)
 }
 
+/// Where the title keeps its game heap's allocator, and the two entries of that allocator's class
+/// that return the bytes used and the heap's size; 0 until named ([`title_game_heap`]).
+static TITLE_HEAP: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+/// Names the title's game heap ("Game Virtual" in its crash report) for the log line that says how
+/// full it is: addresses of `larp_game::hooks::Capacities::game_heap_allocator` and
+/// `game_heap_getters`.
+pub fn title_game_heap(allocator: usize, getters: [usize; 2]) {
+    for (to, at) in TITLE_HEAP.iter().zip([allocator, getters[0], getters[1]]) {
+        to.store(at as u64, Relaxed);
+    }
+}
+
+/// The game heap's used bytes and size. `None` before the title made it, or when its allocator is
+/// not of the class whose fields are known.
+///
+/// # Safety
+/// `at` is zeros, or first the address of a pointer that is null or names a live object with a
+/// table of entries.
+unsafe fn title_heap_use(at: [usize; 3]) -> Option<[u64; 2]> {
+    let [allocator, used, size] = at;
+    if allocator == 0 {
+        return None;
+    }
+    // SAFETY: the caller's; the title changes the figures under its own lock, and they are read
+    // here for a log line.
+    unsafe {
+        let object = (allocator as *const usize).read_volatile();
+        if object == 0 {
+            return None;
+        }
+        let entries = (object as *const usize).read_volatile() as *const usize;
+        if entries.is_null() || entries.add(0x60 / 8).read() != used || entries.add(0xE0 / 8).read() != size {
+            return None;
+        }
+        // What the two entries return.
+        Some([0x1238, 0x1230].map(|field| ((object + field) as *const u64).read_volatile()))
+    }
+}
+
+/// Once a minute: how full the title's game heap is. Its size is fixed, the title ends itself when
+/// an allocation finds no room, and neither the commit nor the card's memory shows it filling.
+fn title_heap_line() {
+    static SECOND: AtomicU64 = AtomicU64::new(0);
+    static MOST: AtomicU64 = AtomicU64::new(0);
+    // SAFETY: statics of the title's image, named by the build's table, or zeros.
+    let Some([used, size]) = (unsafe { title_heap_use(TITLE_HEAP.each_ref().map(|a| a.load(Relaxed) as usize)) })
+    else {
+        return;
+    };
+    let most = MOST.fetch_max(used, Relaxed).max(used);
+    if SECOND.fetch_add(1, Relaxed) % 60 == 0 {
+        let mb = |b: u64| b >> 20;
+        tracing::info!(
+            used_mb = mb(used),
+            size_mb = mb(size),
+            most_mb = mb(most),
+            "title memory: how full the game heap is (the title ends itself when it is full)"
+        );
+    }
+}
+
 /// Once a second, with the second's shared sample: asks for the driver
 /// cache's pages first, and says whether the layer's own reserves go too.
 pub(crate) fn second(low: bool, headroom: Option<(u64, u64)>) -> bool {
@@ -185,6 +247,7 @@ pub(crate) fn second(low: bool, headroom: Option<(u64, u64)>) -> bool {
         Relief { level: Level::Normal, seconds: 0, cache_first: false },
         Said { level: Level::Normal, at: None },
     ));
+    title_heap_line();
     let (own, before, now) = {
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
         let (relief, said) = &mut *state;
@@ -263,6 +326,23 @@ mod tests {
 
     const fn both(n: u64) -> Option<(u64, u64)> {
         Some((n, n))
+    }
+
+    #[test]
+    fn the_title_heap_is_read_only_from_the_known_class() {
+        let mut entries = [0usize; 0xE8 / 8];
+        (entries[0x60 / 8], entries[0xE0 / 8]) = (11, 22);
+        let mut object = [0usize; 0x1240 / 8];
+        (object[0], object[0x1238 / 8], object[0x1230 / 8]) = (entries.as_ptr() as usize, 1000, 1228);
+        let slots = [0, object.as_ptr() as usize];
+        let slot = |i: usize| &raw const slots[i] as usize;
+        // SAFETY: zeros, a null pointer, or an object and a table as large as what is read.
+        unsafe {
+            assert_eq!(title_heap_use([0; 3]), None);
+            assert_eq!(title_heap_use([slot(0), 11, 22]), None);
+            assert_eq!(title_heap_use([slot(1), 11, 23]), None);
+            assert_eq!(title_heap_use([slot(1), 11, 22]), Some([1000, 1228]));
+        }
     }
 
     /// Short of RAM alone, with a large page file.

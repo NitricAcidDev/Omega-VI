@@ -31,8 +31,13 @@ title's own break (`0x4fac3c0` gets no memory, `0x2219620` stops on int3), not t
 report says "Game Virtual" 1,225.7 of 1,228.9 MB, against 922 to 1,067 MB in eleven crashes within the first hour.
 The heap is fixed at start from a table (`0x6186250`, rows of 0x50 bytes, Series S then Series X; entry 0 is the game
 heap, 1,162 and 1,172 MiB). The runner now adds 512 MiB to both rows before the title runs
-(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). Left to check: whether the heap grows steadily (a leak that
-only takes longer to fill) or levels off; a per-minute log of its use would tell.
+(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). From the crash reports, about 1,000 to
+1,070 MB after the first hour and full after five to six, it fills by roughly 30 to 55 MB an hour, so the extra room should
+last 10 to 18 hours more: later, not gone. The runner now logs its use once a minute ("title memory: how full the game
+heap is"). The two-hour benchmark of 31 December does not show a leak: it flew seven areas one after the other, ten times
+each, and the commit rose from 21.5 to 25.3 GB when the area changed, not while one was repeated (the card's memory, 7.5
+to 9.2 GB, is part of it). Four hours of normal play rose by about 2.5 GB, half of it on the card. Left to check: the new
+line over a long session, and what in the title fills the heap.
 
 **Driver access violation with frame generation.** `nvwgf2umx.dll+0xb1722c` on Streamline's pacing thread while
 presenting (24, 26, 27 and 29 December; flip metering was already off). On 29 December it came 3 s after six focus

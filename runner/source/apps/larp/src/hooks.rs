@@ -471,6 +471,7 @@ pub fn capacities(blake3_hex: &str, base: usize) {
         return;
     };
     larp_hle::title_wc_heap(base + c.wc_heap_allocator);
+    larp_hle::title_game_heap(base + c.game_heap_allocator, c.game_heap_getters.map(|f| base + f));
     install_wc_demand(c, base);
     let target = crate::mods::ultrawide_target();
     // Native and oversized ini runs can write these same capacity sites.
