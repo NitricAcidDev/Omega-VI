@@ -894,6 +894,7 @@ thread_local! {
             exchanged_adds: false,
             bounded_scalar_reads: false,
             cube_array_sample: None,
+            untraced_ray: None,
             local_wave_body: None,
             rounded_points: false,
             submerged_volume_columns: false,
