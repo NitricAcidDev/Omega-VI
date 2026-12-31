@@ -405,8 +405,8 @@ The December 2026 shader and decode fixes are adapted from upstream (GPL-3.0): t
 Omega's earlier runner, removed in December 2026 and kept in Git history, was built on
 [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors (GPL-3.0). Omega VI began as a
 fork of fxceless's victory-fork. Ports from other projects are credited where they are used: larp by gamingwithhomie
-and CNF (raw mouse look, keyboard bindings, the graphics heap feed), mandy (Leonida) for the
-keyboard layout, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the
+and CNF (raw mouse look, keyboard bindings, the graphics heap feed), [mandy (Leonida)](https://github.com/MandyFR/mandy) for the
+keyboard layout and for ending the driver's background compiles during frame generation, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the
 [performance report](docs/performance.md)).
 
 **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)

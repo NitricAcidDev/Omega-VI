@@ -46,9 +46,12 @@ Focus regained now keeps DLSS-G running and only restarts its history (`LARP_DLS
 re-arm), and every re-arm settles first. That was not the whole cause: on 31 December it came again with both changes
 in, 10 s after a save had loaded, frame generation 4x, no focus change, game heap at 1,014 of 1,683 MB. The present on
 the pacing thread runs the driver's housekeeping (`+0xb17100`), which throws old entries out of a cache; one entry's
-owner was null. What emptied it is unknown: the dump is written 8 s later, so the other threads' stacks do not show it.
-Seen only on that thread so far, so frame generation off should avoid it. Left: make it happen on purpose (loading a
-save again and again with frame generation 4x), then try the present under the pipeline bind lock.
+owner was null. The driver code that puts a recompiled shader in its older form's place writes the same cache, so its
+background compiler is the first suspect. Not proven: the dump is written 8 s later, so the other threads' stacks do not show it.
+Seen only on that thread so far, so frame generation off should avoid it. Written, not compiled: while DLSS
+generates frames the driver is told every 10 s that it has measured enough (`driverwork.rs`, from mandy; live switch
+`driver_work`, on, `OMEGA_DRIVER_WORK=0`); there it cost no frame rate, but the driver works more for a while. Left:
+count crashes with and without it over repeated loads of a save with frame generation 4x.
 
 **Fail-fast in `SetPipelineState`** (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min; 8 to 24 December
 before). Every layer bind already takes one lock, so the binds left that can meet a title-list bind in the driver are

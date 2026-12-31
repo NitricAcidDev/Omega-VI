@@ -87,6 +87,7 @@ pub mod device;
 mod draw;
 mod directwrites;
 mod drivercache;
+mod driverwork;
 mod emptypages;
 pub mod dxgi;
 pub mod fence;

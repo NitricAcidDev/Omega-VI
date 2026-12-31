@@ -4107,7 +4107,10 @@ pub(crate) fn apply_background_mode(host: &Host) {
     static APPLY: std::sync::Once = std::sync::Once::new();
     APPLY.call_once(|| {
         let value = std::env::var("LARP_D3D12_BG_MODE").unwrap_or_default();
-        let Some(mode) = parse_bg_mode(&value) else { return };
+        let Some(mode) = parse_bg_mode(&value) else {
+            crate::driverwork::begin();
+            return;
+        };
         let result = host.device.cast::<ID3D12Device6>().and_then(|device| {
             // SAFETY: a live device, no completion event or output pointer.
             unsafe { device.SetBackgroundProcessingMode(mode, D3D12_MEASUREMENTS_ACTION_KEEP_ALL, None, None) }
