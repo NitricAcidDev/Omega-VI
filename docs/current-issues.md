@@ -144,6 +144,12 @@ estimate of 0.1 to 0.3 ms; measure with `rrraw_energy_time_at_720p`. Left to che
 ways, wet roads at night, and that polished floors do not look flat. It does nothing with `OMEGA_RAW_ROUGH_MEAN=1`, and
 `OMEGA_RAW_FAST_ENERGY=1` has no effect while it is on.
 
+Seen in a second place in a recording of 31 December, 113 s in: sparse warm specks on the wooden floor of the bedroom with
+the blue light strips, building up while the camera is nearly still. They are thinner than in the car park, so they test
+whether `reflection_dots` also finds few dots. In the same day's four recordings (Raw on) the glass looked clean: sliding
+doors, display cases, balcony railing, windscreen, headlights and the cover over a car's engine; so did leaves seen
+through glass and moving cars. No fix was written for those: nothing in the recordings shows noise there.
+
 ## Volumetric fog (30 December)
 
 Club haze looked flat and soft, with no light shafts (branch `volumetric-fog`, uncompiled). Cause found in the
