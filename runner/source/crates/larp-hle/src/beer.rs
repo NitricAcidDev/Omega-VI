@@ -78,9 +78,11 @@ const SITES: [Site; 7] = [
 /// Found by Darner (a89d4bf3, GPL-3.0-or-later). They are placed apart from [`SITES`]: without
 /// them raw reflections are as they were.
 ///
-/// `OMEGA_GLASS_RAYS=0` (switch `glass_rays`, per start) leaves the title's counting.
-static GLASS_RAYS: larp_gpu::playtest::Trial =
-    larp_gpu::playtest::Trial::per_start("glass_rays", "OMEGA_GLASS_RAYS", true);
+/// `OMEGA_GLASS_RAYS=1` turns it on, for a whole run. Off until its cost beside glass is measured:
+/// up to four times the rays. (No play test: that would change the picture with every start.)
+fn glass_rays_on() -> bool {
+    std::env::var("OMEGA_GLASS_RAYS").is_ok_and(|v| v.trim() == "1")
+}
 
 const GLASS: [Site; 4] = [
     // `vmovss xmm2, [..]`: the angle with the fewest rays, from 0 (straight on) to 1 (along it).
@@ -236,7 +238,7 @@ fn glass_share_slow_stub(base: usize) -> Vec<u8> {
 /// # Safety
 /// As [`arm_at_boot`].
 unsafe fn glass_rays(base: usize) -> Result<(), String> {
-    if !GLASS_RAYS.on() {
+    if !glass_rays_on() {
         return Ok(());
     }
     // SAFETY: the caller's mapped image, which holds every site.

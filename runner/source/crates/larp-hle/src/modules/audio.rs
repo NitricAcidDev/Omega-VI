@@ -1216,12 +1216,13 @@ fn input_ready(context: Context, voice: &mut Voice, tuning: &Tuning, valid: u32)
 fn hand_back(context: Context, voice: &mut Voice, current: u32) {
     static ORDER: larp_gpu::playtest::Trial =
         larp_gpu::playtest::Trial::by_hand("xma_input_order", "OMEGA_XMA_INPUT_ORDER", true);
-    context.set_field(0, 20 + current, 1, 0);
+    // Before the slot is free, so that a refill finds the other one named as current.
     if ORDER.on() && context.field(0, 20 + (1 - current), 1) != 0 {
         voice.frame_cursor = xma::PacketCursor::default();
         context.set_field(4, 31, 1, 1 - current);
         context.set_field(2, 0, 26, 0);
     }
+    context.set_field(0, 20 + current, 1, 0);
 }
 
 /// Decodes the next frame into the voice's PCM queue.
@@ -1720,6 +1721,28 @@ mod tests {
         assert!(voice.dry_since.is_some());
         assert_eq!(context.field(2, 26, 5), INPUT_INVALID);
         heap_free(ptr);
+    }
+
+    #[test]
+    fn the_waiting_input_plays_before_a_refill_of_the_used_one() {
+        for current in [0, 1] {
+            let mut words = [0; 16];
+            let context = Context(words.as_mut_ptr());
+            let mut voice = Voice::new((VecDeque::new(), vec![], vec![]), 0);
+            context.set_field(0, 20, 2, 3);
+            context.set_field(4, 31, 1, current);
+            context.set_field(2, 0, 26, 77);
+            hand_back(context, &mut voice, current);
+            // The title fills the used one again before the decoder looks.
+            assert_eq!(context.field(0, 20, 2), 1 << (1 - current));
+            context.set_field(0, 20, 2, 3);
+            assert_eq!((context.field(4, 31, 1), context.field(2, 0, 26)), (1 - current, 0));
+            // With none waiting the used one stays the current one.
+            let current = 1 - current;
+            context.set_field(0, 20, 2, 1 << current);
+            hand_back(context, &mut voice, current);
+            assert_eq!((context.field(0, 20, 2), context.field(4, 31, 1)), (0, current));
+        }
     }
 
     #[test]
