@@ -225,6 +225,7 @@ input.path:focus { border-color: rgb(var(--violet-rgb) / .6); box-shadow: 0 0 0 
 .brand-mark svg { width: 100%; height: 100%; }
 .fluxer-mark svg { fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; }
 .github-mark svg { fill: currentColor; }
+.kofi-mark svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mod-updates-toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-align: left; }
 .mod-updates-toggle h3 { margin: 0; }
 .mod-updates-toggle > span { transition: transform var(--med) var(--ease); }

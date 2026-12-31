@@ -1678,6 +1678,7 @@ function buildMods() {
   $("#trueKeysDemoSource").onclick = () => run("url", { url: "https://github.com/FiveNine/truekeys" });
   $("#customModsOpen").onclick = () => run("open", { what: "customMods" });
   $("#aboutFluxer").onclick = () => run("openFluxer");
+  $("#aboutKofi").onclick = () => run("url", { url: "https://ko-fi.com/nitricacid17" });
   $("#aboutGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
   $("#aboutIssues").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI/issues" });
   const updatesToggle = $("#modUpdatesToggle");
@@ -1861,6 +1862,7 @@ function buildSystem() {
   $("#autoUpdates").onchange = e => run("setAutoUpdates", { enabled: e.target.checked });
   $$(".u-releases").forEach(b => b.onclick = () => run("openReleases"));
   $("#railFluxer").onclick = () => run("openFluxer");
+  $("#railKofi").onclick = () => run("url", { url: "https://ko-fi.com/nitricacid17" });
   $("#railGitHub").onclick = () => run("url", { url: "https://github.com/NitricAcidDev/Omega-VI" });
   $("#railVersion").onclick = () => { show("setup"); run("checkUpdates"); };
   $$(".u-verify").forEach(b => b.onclick = () => run("verify"));

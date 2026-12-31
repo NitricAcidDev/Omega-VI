@@ -18,6 +18,8 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 [Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
 
+[Support Omega VI on Ko-fi](https://ko-fi.com/nitricacid17)
+
 ## What you get
 
 - **Omega Runner NG**, the runner: the game's renderer on Direct3D 12 with ahead-of-time shader
