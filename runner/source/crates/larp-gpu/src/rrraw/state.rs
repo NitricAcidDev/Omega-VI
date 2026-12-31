@@ -3964,7 +3964,7 @@ pub(crate) mod tests {
         for layer in [layers::Layer::Water, layers::Layer::Alpha] {
             boot_layer(&list, frame, layer, Ok(Layered {
                 samples: samples.clone(), owners: owners.clone(), outputs: outputs.clone(), extent,
-            }), &crate::rrraw::mirror::Seen::default()).unwrap();
+            }), None).unwrap();
         }
         assert!(!list.untouched());
         list.close();
