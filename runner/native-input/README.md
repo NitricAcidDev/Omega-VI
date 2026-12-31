@@ -205,7 +205,7 @@ says is drawing over the phone.
 | `W` `A` `S` `D`    | Move the camera (photo mode)          |
 
 Photo mode is in the pause menu. Its menu at the left goes by the arrow keys. **Save photo** saves a PNG in
-`mods\native-input\photos`. The wheel and filter keys can be changed in the menu.
+Omega's photo exports folder (`Pictures\Omega VI` by default). The wheel and filter keys can be changed in the menu.
 
 ### Combat
 

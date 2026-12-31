@@ -1,7 +1,8 @@
-//! Photo mode's "Save photo". The title asks the console for a screenshot and only reads whether that worked; the
-//! launchers have none and always refuse, so it never saved. Here the picture on the screen is written as a PNG into
-//! `photos` beside the bindings, and the title is told it worked.
+//! Photo mode's "Save photo". The title asks the console for a screenshot and only reads whether that worked. Omega's
+//! runner answers with the frame the game presented, in the photo exports folder. Only when it refuses is the picture on
+//! the screen written as a PNG here, into the same folder, and the title told it worked.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -37,6 +38,13 @@ pub fn install(base: usize) {
 }
 
 unsafe extern "system" fn take(user: usize, result: usize) -> i32 {
+    // The runner's own export first: no FPS line in it, and the folder the launcher's gallery shows.
+    // SAFETY: stored before the title could call this; the title's own arguments.
+    let refused = unsafe { std::mem::transmute::<usize, Take>(ORIGINAL.load(Ordering::Acquire))(user, result) };
+    if refused >= 0 {
+        return refused;
+    }
+    tracing::warn!(code = refused, "native input: the runner took no photo, copying the screen");
     std::thread::sleep(ON_ITS_WAY);
     match std::panic::catch_unwind(save) {
         Ok(Ok(file)) => {
@@ -46,13 +54,22 @@ unsafe extern "system" fn take(user: usize, result: usize) -> i32 {
         Ok(Err(why)) => tracing::warn!(why, "native input: photo not saved"),
         Err(_) => tracing::warn!("native input: photo not saved (panicked)"),
     }
-    // SAFETY: stored before the title could call this; the title's own arguments.
-    unsafe { std::mem::transmute::<usize, Take>(ORIGINAL.load(Ordering::Acquire))(user, result) }
+    refused
+}
+
+/// Where a photo goes: the launcher's photo exports folder, else `Omega VI` in Pictures, else `photos` beside the
+/// bindings (started without the launcher).
+fn folder(photos: Option<OsString>, pictures: Option<OsString>, bindings: &Path) -> Option<PathBuf> {
+    let set = |dir: Option<OsString>| dir.filter(|dir| !dir.is_empty()).map(PathBuf::from);
+    set(photos)
+        .or_else(|| set(pictures).map(|dir| dir.join("Omega VI")))
+        .or_else(|| bindings.parent().map(|dir| dir.join("photos")))
 }
 
 fn save() -> Result<PathBuf, &'static str> {
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-    let dir = larp_hle::native::bindings_file().parent().ok_or("no folder")?.join("photos");
+    let env = |name| std::env::var_os(name);
+    let dir = folder(env("OMEGA_PHOTOS_DIR"), env("OMEGA_PICTURES_DIR"), larp_hle::native::bindings_file().as_ref()).ok_or("no folder")?;
     std::fs::create_dir_all(&dir).map_err(|_| "the photos folder cannot be made")?;
     // SAFETY: fills a plain structure.
     let t = unsafe {
@@ -160,6 +177,17 @@ fn png(bitmap: HBITMAP, file: &Path) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn photos_go_where_the_launcher_shows_them() {
+        use std::path::{Path, PathBuf};
+        let folder = |photos: &str, pictures: &str| {
+            super::folder(Some(photos.into()), Some(pictures.into()), Path::new("keys/native-bindings.ini"))
+        };
+        assert_eq!(folder("chosen", "pictures"), Some(PathBuf::from("chosen")));
+        assert_eq!(folder("", "pictures"), Some(Path::new("pictures").join("Omega VI")));
+        assert_eq!(folder("", ""), Some(Path::new("keys").join("photos")));
+    }
+
     /// Only tells the two apart on a screen with display scaling.
     #[test]
     fn a_scaled_thread_still_measures_real_pixels() {

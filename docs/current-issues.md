@@ -1,5 +1,14 @@
 # Omega VI current issues
 
+## Photo mode photos not in Pictures (31 December)
+
+With native keys on, photo mode's Save photo wrote PNGs to `mod-data\native-binds\photos` (three on 31 December,
+FPS line included) and nothing to `Pictures\Omega VI`, where the launcher's gallery looks. The native keys module took the
+title's screenshot call before the runner's own export saw it; phone photos do not use that call. It now asks the
+runner first and copies the screen only when the runner refuses, into the same exports folder. Not compiled yet. Left:
+build, then save a photo with native keys on: a `Photo Studio` PNG in Pictures without the FPS line, and
+`Photo Studio screenshot saved` in the log.
+
 ## Flickering sun shadows (30 December)
 
 Built and installed for a test on 31 December, not looked at in the game yet. PS5 Pro mode writes `rt_directional_shadows = low`, the

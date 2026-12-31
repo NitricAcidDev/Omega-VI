@@ -62,7 +62,7 @@ Hold Backslash or Down Arrow to open Quick Navigation, then press R for
 Camera 1/2/3. `OMEGA_QUICK_NAV_CAMERA=0` restores the earlier camera
 routing (patch 175).
 
-Photo Studio saves (Pictures\Omega VI\<game>) are the frame the game presented, at the output resolution, with the upscaler and every post effect in it and none of the runner's panels (FPS line, menus). `OMEGA_PHOTO_EXPORT_FRAME=0` goes back to copying the window. Runner patch 151; the read-back approach follows the upstream project's photo export (credit in the README).
+Photo Studio saves (Pictures\Omega VI\<game>, with native keys too) are the frame the game presented, at the output resolution, with the upscaler and every post effect in it and none of the runner's panels (FPS line, menus). `OMEGA_PHOTO_EXPORT_FRAME=0` goes back to copying the window. Runner patch 151; the read-back approach follows the upstream project's photo export (credit in the README).
 
 More native keys (`runner/patches/153`, `NativeActions = 1`): V camera view (hold V for the cinematic camera), B look behind in vehicles, Period and Comma next and previous radio station, Z holster or unholster, Mouse4 previous weapon on foot (same as wheel up). Each is a line in bindings.ini (`CameraView`, `LookBehind`, `RadioNext`, `RadioPrev`, `Holster`, `PrevWeapon`) and `none` turns it off. None of these keys is used by another default. They attach to the game's own inputs by name; if the game has no input with that name the key does nothing and the runner log does not list it as bound. The prompts still show the pad button's own key until each is checked in game.
 
