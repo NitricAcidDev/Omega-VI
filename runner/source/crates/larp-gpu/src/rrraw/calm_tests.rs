@@ -217,35 +217,61 @@ fn rrraw_calm_water_holds_a_lone_bright_ray_back_and_a_gap_or_a_turn_of_the_swit
     assert!(at[6] > at[1], "{at:?}");
 }
 
-/// A small lamp is met by one ray in a few dozen, by others in every frame. Looking farther around
-/// keeps what was seen of it.
-#[test]
-fn rrraw_steady_water_changes_less_where_few_rays_meet_a_lamp() {
-    const FRAMES: usize = 14;
+/// The same rays in each case, with a past of its own for each filter.
+fn pond_frames<const N: usize>(ponds: &[Pond], ways: [How; N]) -> [Vec<Vec<V3>>; N] {
     let mut b = Bench::new();
     let size = STILL.size.map(|n| n as u32);
-    let mut random = Random::new(21);
-    let ponds: Vec<_> = (0..FRAMES).map(|_| {
-        let mut pond = Pond::new(0.02);
-        pond.light.iter_mut().for_each(|c| if random.next() < 0.04 { *c = [6.0; 3] });
-        pond
-    }).collect();
     let views = Views::of(&STILL, &STILL);
-    let [title, steady] = [AS_TITLE, STEADY].map(|how| {
+    let runs = ways.map(|how| {
         let kept = Kept::new(&b.f.device, size).unwrap();
         let shown: Vec<_> = ponds.iter().enumerate()
             .map(|(n, pond)| b.even(&kept, 10 + n as u64, &pond.rays(), &views, false, how, 0)).collect();
         (shown, kept)
     });
     b.f.run();
-    let [title, steady] = [title, steady].map(|(shown, _)| {
-        let frames: Vec<_> = shown[FRAMES - 6..].iter().map(light).collect();
+    runs.map(|(shown, _)| shown.iter().map(light).collect())
+}
+
+/// A small lamp is met by one ray in a few dozen, by others in every frame. Looking farther around
+/// keeps what was seen of it.
+#[test]
+fn rrraw_steady_water_changes_less_where_few_rays_meet_a_lamp() {
+    const FRAMES: usize = 14;
+    let mut random = Random::new(21);
+    let ponds: Vec<_> = (0..FRAMES).map(|_| {
+        let mut pond = Pond::new(0.02);
+        pond.light.iter_mut().for_each(|c| if random.next() < 0.04 { *c = [6.0; 3] });
+        pond
+    }).collect();
+    let [title, steady, ripples] = pond_frames(&ponds, [AS_TITLE, STEADY, RIPPLES]).map(|shown| {
+        let frames = &shown[FRAMES - 6..];
         let mean = frames.iter().flatten().map(|c| c[0]).sum::<f32>() / (6 * ponds[0].light.len()) as f32;
-        (flash(&frames), mean)
+        (flash(frames), mean)
     });
-    println!("flash and light: as the title {title:?} steady {steady:?}");
-    assert!(steady.0 < 0.7 * title.0, "{steady:?} {title:?}");
-    assert!(steady.1 > 0.5 * title.1, "the lamp is still there: {steady:?} {title:?}");
+    println!("flash and light: as the title {title:?} steady {steady:?} ripples {ripples:?}");
+    for (name, result) in [("steady", steady), ("ripples", ripples)] {
+        assert!(result.0 < 0.7 * title.0, "{name} {result:?} {title:?}");
+        assert!(result.1 > 0.5 * title.1, "the lamp is still there: {name} {result:?} {title:?}");
+    }
+}
+
+#[test]
+fn rrraw_ripples_without_a_lamp_are_as_the_title_filters_them() {
+    let wave = [0.02, 0.03, 0.04, 0.05, 0.04, 0.03];
+    let ponds: Vec<_> = (0..6).map(|n| {
+        let mut pond = Pond::new(0.02);
+        for (i, c) in pond.light.iter_mut().enumerate() {
+            let (x, y) = (i % STILL.size[0], i / STILL.size[0]);
+            *c = std::array::from_fn(|k| wave[(x + 2 * y + n + k) % wave.len()]);
+        }
+        pond
+    }).collect();
+    let [title, ripples] = pond_frames(&ponds, [AS_TITLE, RIPPLES]);
+    for (n, (title, ripples)) in title.iter().zip(&ripples).enumerate() {
+        for (i, (a, b)) in title.iter().zip(ripples).enumerate() {
+            assert!((0..3).all(|k| (a[k] - b[k]).abs() <= 1e-4), "frame {n} pixel {i}: {a:?} {b:?}");
+        }
+    }
 }
 
 #[test]
@@ -467,6 +493,7 @@ fn rrraw_the_harbour_through_ray_reconstruction() {
         Way { name: "as the title, motion", how: Some(AS_TITLE), no_depth: true, motion: true, ..own },
         Way { name: "more of before, motion", how: Some(How { before: 0.8, ..AS_TITLE }), no_depth: true, motion: true, ..own },
         Way { name: "steady", how: Some(STEADY), no_depth: true, ..own },
+        Way { name: "ripples", how: Some(RIPPLES), no_depth: true, ..own },
     ];
     let host = crate::host::host().unwrap();
     let world = world();

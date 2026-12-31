@@ -36,9 +36,9 @@ pub(super) const BEFORE: f32 = 0.5;
 pub(super) const SPREAD: f32 = 1.0;
 /// How far around the pixel it looks for that, in pixels.
 const AROUND: u32 = 1;
-/// The same three for steadier water ([`how`]).
-const STEADY: How = How { before: 0.8, spread: SPREAD, around: 3 };
-pub(super) const AS_TITLE: How = How { before: BEFORE, spread: SPREAD, around: AROUND };
+pub(super) const AS_TITLE: How = How { before: BEFORE, spread: SPREAD, around: AROUND, ripples: false };
+const STEADY: How = How { before: 0.8, spread: SPREAD, around: 3, ripples: false };
+const RIPPLES: How = How { ripples: true, ..STEADY };
 
 /// How water is evened out: the part of the frame before, the deviations it may be off, and how far
 /// around the pixel (at most [`FARTHEST`]) those are taken.
@@ -47,12 +47,15 @@ pub(super) struct How {
     pub before: f32,
     pub spread: f32,
     pub around: u32,
+    /// Hold only the lamps steadier.
+    pub ripples: bool,
 }
 
 /// What the pass has of the pixels around its group.
 const FARTHEST: u32 = 3;
 
 /// `OMEGA_WATER_STEADY=0`: water is evened out with the title's own numbers.
+/// `OMEGA_WATER_RIPPLES=0`: hold all water as steady as the lamps.
 ///
 /// Those hold the frame before to the nine rays around the pixel. A small lamp is met by one ray in
 /// dozens, so most frames none of the nine met it and what was known of it is thrown away: its
@@ -62,7 +65,13 @@ const FARTHEST: u32 = 3;
 pub(super) fn how() -> How {
     static STEADIER: crate::playtest::Trial =
         crate::playtest::Trial::by_hand("water_steady", "OMEGA_WATER_STEADY", true);
-    if STEADIER.on() { STEADY } else { AS_TITLE }
+    static KEEP_RIPPLES: crate::playtest::Trial =
+        crate::playtest::Trial::by_hand("water_ripples", "OMEGA_WATER_RIPPLES", true);
+    match (STEADIER.on(), KEEP_RIPPLES.on()) {
+        (false, _) => AS_TITLE,
+        (true, false) => STEADY,
+        (true, true) => RIPPLES,
+    }
 }
 
 /// Where the title's program reads how far a depth is and the way through a place in the picture,
@@ -238,7 +247,7 @@ pub(super) fn step<'a>(
     words[5] = if gone { 0.0 } else { how.before }.to_bits();
     words[6] = how.spread.to_bits();
     // Behind the first row of the eye, which has three numbers.
-    words[15] = how.around.clamp(1, FARTHEST);
+    words[15] = how.around.clamp(1, FARTHEST) | (u32::from(how.ripples) << 8);
     Ok(Step {
         reads: [
             samples, owners, ReadView::texture(inputs.hit, DXGI_FORMAT_R16G16_FLOAT), depth, exposure, scales, eye, back,
@@ -358,7 +367,7 @@ cbuffer Set : register(b0) {
     float2 told_scales;
     float2 told_depth;
     float3 told_eye_x;
-    uint around;        // how far around a pixel the frame before is held to, 1 to 3
+    uint around;        // how far around a pixel, 1 to 3. Bit 8 keeps the ripples.
     float4 told_eye_y, told_eye_z;
     float4 told_back_x, told_back_y, told_back_w;
 };
@@ -476,7 +485,12 @@ void main(uint3 gid : SV_GroupID, uint3 at : SV_GroupThreadID, uint3 id : SV_Dis
         float3 squares = mine * mine;
         float3 light = mine;
         float2 of = 1.0;
-        int far = clamp(int(around), 1, 3);
+        float3 near_sum = sum;
+        float3 near_squares = squares;
+        float near_of = of.x;
+        float peak = dot(mine, LUMA);
+        bool ripples = (around & 256u) != 0u;
+        int far = clamp(int(around & 255u), 1, 3);
         [loop]
         for (int y = -far; y <= far; ++y) {
             [loop]
@@ -485,7 +499,14 @@ void main(uint3 gid : SV_GroupID, uint3 at : SV_GroupThreadID, uint3 id : SV_Dis
                 if ((x == 0 && y == 0) || ray.a == 0.0) continue;
                 sum += ray.rgb;
                 squares += ray.rgb * ray.rgb;
-                float share = max(abs(x), abs(y)) > 1 ? 0.0 : 0.01 / (1.0 + 10.0 * float(x * x + y * y));
+                peak = max(peak, dot(ray.rgb, LUMA));
+                bool nearby = max(abs(x), abs(y)) <= 1;
+                if (nearby) {
+                    near_sum += ray.rgb;
+                    near_squares += ray.rgb * ray.rgb;
+                    near_of += 1.0;
+                }
+                float share = nearby ? 0.01 / (1.0 + 10.0 * float(x * x + y * y)) : 0.0;
                 light += ray.rgb * share;
                 of += float2(1.0, share);
             }
@@ -494,7 +515,21 @@ void main(uint3 gid : SV_GroupID, uint3 at : SV_GroupThreadID, uint3 id : SV_Dis
         float3 off = sqrt(abs(squares / of.x - mean * mean)) * spread;
         light /= of.y;
         float4 was = before(p, tone);
-        if (was.a > 0.0) light = lerp(mine, clamp(was.rgb, mean - off, mean + off), before_part);
+        if (was.a > 0.0) {
+            // A lamp seen a frame ago still counts when no ray met it this time.
+            peak = max(peak, dot(was.rgb, LUMA));
+            float lamp = ripples ? smoothstep(4.0, 10.0, peak / max(dot(mean, LUMA), 1e-5)) : 1.0;
+            float part = before_part;
+            // Keep the wide filter exact when the ripples are off.
+            if (lamp < 1.0) {
+                float3 near_mean = near_sum / near_of;
+                float3 near_off = sqrt(abs(near_squares / near_of - near_mean * near_mean)) * spread;
+                mean = lerp(near_mean, mean, lamp);
+                off = lerp(near_off, off, lamp);
+                part = lerp(min(before_part, 0.5), before_part, lamp);
+            }
+            light = lerp(mine, clamp(was.rgb, mean - off, mean + off), part);
+        }
         light = min(whole(light, tone), 65000.0);
         next[p] = float4(light, 1.0);
         show(id.xy, light * scales.y);

@@ -217,10 +217,17 @@ Still open:
   middle distance. Likely cause: the title's numbers hold the frame before to the nine rays around a
   pixel, and a small lamp is met by one ray in dozens, so what was known of it is mostly thrown away.
   `water_steady` looks three pixels around instead of one and keeps 0.8 of the frame before instead of
-  0.5 (`OMEGA_WATER_STEADY=0`, or "Test: water_steady" in F1; needs `water_calm`). Built 31 December, tests pass, look not judged. In a
-  small simulation without the denoiser the change from frame to frame fell by 60 % standing and walking
-  and 30 % turning, somewhat softer while moving. Compare with `bench/tests/water-balcony.json`; watch
-  for trails behind boats and lamps that move, and for softer reflections. The pass costs a little more.
+  0.5 (`OMEGA_WATER_STEADY=0` or "Test: water_steady" in F1 restores the title's filter with `water_calm`).
+  In a small simulation without the denoiser, change from frame to frame fell by 60 % standing and
+  walking and 30 % turning. The pass costs a little more.
+- **Dark ripples and faint coloured streaks smear away from lamps (31 December).** In the balcony test
+  `water_steady` held the lamps well but held the waves too. Sharpness fell 8 % still and 2 % moving.
+  With `water_steady`, `water_ripples` now keeps the title's 3×3 and 0.5 away from lamps. It blends
+  towards 7×7 and 0.8 as the brightest ray or the light kept from the frame before rises from 4 to 10
+  times the local mean. `OMEGA_WATER_RIPPLES=0` or "Test: water_ripples" in F1 holds all water steady again.
+  FXC reported two warnings in `own_ray` and `before`, no errors. Exit code unavailable. Run the
+  `rrraw::calm` tests after the benchmark, then compare `bench/tests/water-balcony.json` still and moving.
+  Check the ripples, lamp flicker and trails behind boats.
 - **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
   frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.
