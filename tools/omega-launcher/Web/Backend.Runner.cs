@@ -262,7 +262,7 @@ internal sealed partial class Backend
 
     private object? LaunchPreview(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
-        bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null)
+        bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null, string? testScene = null)
     {
         // A PortWatch benchmark runs as its own console whatever the player has chosen.
         bool seriesX = benchmark?.Board?.SeriesX ?? settings.SeriesX;
@@ -478,7 +478,7 @@ internal sealed partial class Backend
         if (PrepareVise(slot, storyStart && !viMp && benchmark is null) is { } viseError) return new { toast = viseError };
         if (benchmark is not null)
         {
-            _ = TrackBenchmark(start, benchmark, exe, catalog);
+            benchmarkRun = TrackBenchmark(start, benchmark, exe, catalog);
             return null;
         }
         // Omega's own native keys (runner\native-input, built beside the runner): Story only.
@@ -494,7 +494,8 @@ internal sealed partial class Backend
             return null;
         }
         if (storyStart) ImportMeritline();
-        if (!TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
+        // A test scene has a mods folder of its own, so the player's mods stay as they are.
+        if (testScene is null && !TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
             CopyPreviewSaves(exe, Path.Combine(OmegaPaths.Root, LegacyNames.OldStorageFolder, "data"), storySaves);
@@ -523,10 +524,14 @@ internal sealed partial class Backend
         }
         else if (soloSandbox)
         {
-            try { PrepareSoloSandbox(start, exe, storySaves, repo); }
+            try
+            {
+                if (testScene is null) PrepareSoloSandbox(start, exe, storySaves, repo);
+                else PrepareTestScene(start, slot, exe, storySaves, repo, testScene);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                return new { toast = "Could not open Sandbox. " + e.Message };
+                return new { toast = (testScene is null ? "Could not open Sandbox. " : "Could not open the test scene. ") + e.Message };
             }
         }
         if (sandbox || soloSandbox) LockSandboxAchievements(start);
@@ -599,11 +604,13 @@ internal sealed partial class Backend
 
     /// Whether the runner in `slot` has Omega's native keys beside it. A runner installed from a release
     /// package has none yet: the released launcher carries them and puts them there.
-    private static bool HasNativeKeys(string slot)
+    private static bool HasNativeKeys(string slot) =>
+        EnsureSlotFile(Path.Combine(slot, "native-binds", "omega_input.dll"), "native-keys.dll");
+
+    private static bool EnsureSlotFile(string dll, string resource)
     {
-        string dll = Path.Combine(slot, "native-binds", "omega_input.dll");
         if (File.Exists(dll)) return true;
-        using var carried = typeof(Backend).Assembly.GetManifestResourceStream("native-keys.dll");
+        using var carried = typeof(Backend).Assembly.GetManifestResourceStream(resource);
         if (carried is null) return false;
         try
         {

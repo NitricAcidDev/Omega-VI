@@ -1,0 +1,46 @@
+{
+  "name": "scene-glass",
+  "about": "Test scene glass (runner/test-scenes): panes, what shows through them and what they mirror. Compares Raw reflections off and on; change the variants for another question.",
+  "scene": "glass",
+  "track": "scene-glass.toml",
+  "routeSeconds": 32,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off"
+  },
+  "variants": [
+    {
+      "name": "raw-off",
+      "settings": {
+        "raw_reflections": "off"
+      }
+    },
+    {
+      "name": "raw-on",
+      "settings": {
+        "raw_reflections": "on"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "still",
+      "at": 6,
+      "count": 16
+    },
+    {
+      "name": "moving",
+      "at": 20,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

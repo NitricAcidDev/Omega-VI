@@ -7,7 +7,7 @@ using static OmegaLauncher.Launcher;
 namespace OmegaLauncher.Web;
 
 /// The Benchmark page: VIrage (VIrage-bench/VIrage, GPL-3.0-or-later) flies a fixed route in the
-/// game and measures it. scripts\Install-VIrage.ps1 downloads one pinned release. A run starts the
+/// game and measures it. scripts\Install-VIrage.ps1 checks the latest stable release. A run starts the
 /// installed runner with VIrage as its only mod, a data folder of its own and a copy of the
 /// player's graphics settings; VIrage closes the game when it is done.
 internal sealed partial class Backend
@@ -24,31 +24,55 @@ internal sealed partial class Backend
         File.Exists(Path.Combine(VirageMods, "VIrage.asi"));
 
     private sealed record BenchmarkPlan(string RouteId, string Route, string RouteName, int Repeats, bool WarmUp, bool Uncapped,
-        VirageRun.Board? Board = null, bool Short = false);
+        VirageRun.Board? Board = null, bool Short = false, AbRun? Ab = null, BenchSpots.Spot? Spot = null, bool PortWatch = false);
     private const string PortWatchReportPage = "https://portwatch-vi.xyz/lab/#report";
 
     private bool viragePending;
+    private bool virageChecked;
+    private string? latestVirage;
+    private bool scenesUnpacked;
     private string? benchmarkMessage;
     private CancellationTokenSource? benchmarkStop;
     private object[]? benchmarkHistory;
 
+    private async Task CheckVirageAsync()
+    {
+        virageChecked = true;
+        var release = await ModReleaseCheck.Read(ModReleaseClient, "VIrage-bench/VIrage");
+        if (release.Tag is null) return;
+        latestVirage = release.Tag;
+        PushState();
+    }
+
+    private VirageRun.Scene[] BenchmarkScenes()
+    {
+        string defaults = Path.Combine(VirageHome, "benchmark-defaults");
+        if (!scenesUnpacked)
+        {
+            VirageRun.UnpackScenes(defaults);
+            scenesUnpacked = true;
+        }
+        return VirageRun.Scenes(VirageMods, BenchmarksFolder, defaults);
+    }
+
     private object BenchmarkState()
     {
         bool installed = VirageInstalled;
+        if (installed && !virageChecked) _ = CheckVirageAsync();
         string? version = installed ? ReadPinMarker(VirageVersionFile) : null;
-        bool outdated = installed && version != VirageRun.Version;
+        bool incompatible = installed && !VirageRun.Supported(version);
         return new
         {
             installed,
             version,
-            outdated,
+            outdated = incompatible || (installed && ModReleases.Compare(version, latestVirage) is < 0),
             pending = viragePending,
             running = benchmarkStop is not null,
             stopping = benchmarkStop?.IsCancellationRequested == true,
             canChange = LaunchIdle && !RunnerIsRunning(),
-            canStart = installed && !outdated && LaunchIdle && GamePath() is not null && PreviewRunnerExe() is not null,
-            routes = VirageRun.Routes.Select(route => new { id = route.Id, name = route.Name }),
-            text = benchmarkMessage ?? "",
+            spotsOn = BenchSpotsInstalled,
+            canStart = installed && !incompatible && LaunchIdle && GamePath() is not null && PreviewRunnerExe() is not null,
+            text = benchmarkMessage ?? (incompatible ? $"Update VIrage before starting. The presets require VIrage 1.x from {VirageRun.MinimumVersion} onwards." : ""),
             runs = benchmarkHistory ??= ReadBenchmarks(),
         };
     }
@@ -84,6 +108,9 @@ internal sealed partial class Backend
             repeats = run.Result.Repeats,
             uncapped = run.Result.Uncapped,
             portWatch = run.Result.PortWatch,
+            preset = VirageRun.PresetOf(run.Result),
+            resolution = VirageRun.ResolutionOfRun(Path.Combine(BenchmarksFolder, run.Id, "series")),
+            virage = run.Result.Virage,
             shortRun = run.Result.Short,
             zip = run.Result.PortWatch &&
                 VirageRun.DowntownPass(Path.Combine(BenchmarksFolder, run.Id, "series")) is not null,
@@ -162,7 +189,7 @@ internal sealed partial class Backend
     private object? StartBenchmark(JsonObject args)
     {
         if (!VirageInstalled) return new { toast = "Install VIrage first." };
-        if (ReadPinMarker(VirageVersionFile) != VirageRun.Version) return new { toast = "Update VIrage first." };
+        if (!VirageRun.Supported(ReadPinMarker(VirageVersionFile))) return new { toast = "Update VIrage first." };
         VirageRun.Board? board = Str(args, "preset") switch
         {
             "current" => null,
@@ -170,27 +197,13 @@ internal sealed partial class Backend
             "portwatch-s" => VirageRun.Boards[1],
             _ => throw new ArgumentException("Unknown benchmark settings."),
         };
-        BenchmarkPlan plan;
-        if (board is null)
-        {
-            var route = VirageRun.Routes.SingleOrDefault(route => route.Id == Str(args, "route"));
-            if (route.Id is null || !int.TryParse(Str(args, "repeats"), out int repeats) || repeats is not (1 or 3 or 5))
-                throw new ArgumentException("Unknown benchmark choice.");
-            plan = new(route.Id, route.Route, route.Name, repeats, Bool(args, "warmUp"), Bool(args, "uncapped"));
-        }
-        else
-        {
-            // PortWatch fixes the rest: the reference track, one measured run after a warm-up, no limits.
-            bool shortRun = Str(args, "length") switch
-            {
-                "short" => true,
-                "full" => false,
-                _ => throw new ArgumentException("Unknown benchmark length."),
-            };
-            var route = VirageRun.Routes.Single(route => route.Id == "reference");
-            plan = new(route.Id, route.Route, shortRun ? "Downtown" : route.Name, 1, true, true, board, shortRun);
-        }
-        if (!File.Exists(Path.Combine(VirageMods, plan.Route.Replace('/', Path.DirectorySeparatorChar))))
+        var scene = VirageRun.ChooseScene(BenchmarkScenes(), Str(args, "scene"), board, Str(args, "length"));
+        int repeats = 1;
+        if (!scene.PortWatch && (!int.TryParse(Str(args, "repeats"), out repeats) || repeats is not (1 or 3 or 5)))
+            throw new ArgumentException("Unknown benchmark choice.");
+        var plan = new BenchmarkPlan(scene.Id, scene.Route, scene.Name, repeats, scene.PortWatch || Bool(args, "warmUp"),
+            board is not null || Bool(args, "uncapped"), board, scene.Short, Spot: scene.Spot, PortWatch: scene.PortWatch);
+        if (plan.Spot is null && !File.Exists(Path.Combine(VirageMods, plan.Route)))
             return new { toast = "VIrage is incomplete: reinstall it." };
         return LaunchPreview(shadersOnly: false, benchmark: plan);
     }
@@ -239,12 +252,22 @@ internal sealed partial class Backend
         string runnerName = (Path.GetFileName(Path.GetDirectoryName(PreviewRunnerExe())) ?? "")
             .Replace("Omega-RunnerNG-", "", StringComparison.Ordinal);
         var result = new VirageRun.Result(plan.RouteName, DateTimeOffset.Now, plan.Repeats, plan.WarmUp, plan.Uncapped,
-            console, runnerName, ReadPinMarker(VirageVersionFile) ?? "", "failed", "", [], plan.Board is not null, plan.Short);
-        string run = Path.Combine(BenchmarksFolder,
+            console, runnerName, ReadPinMarker(VirageVersionFile) ?? "", "failed", "", [], plan.PortWatch, plan.Short, VirageRun.PresetName(plan.Board));
+        string run = plan.Ab?.Folder ?? Path.Combine(BenchmarksFolder,
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + plan.RouteId);
+        string? stagedSpot = null;
         try
         {
             Directory.CreateDirectory(Path.Combine(run, "series"));
+            if (plan.Spot is { } spot)
+            {
+                // VIrage resolves routes below its mods folder. Keep this copy until
+                // ReadBenchmark has checked the track hash, including on a preset.
+                Directory.CreateDirectory(Path.Combine(VirageMods, "tracks"));
+                string track = Path.Combine(VirageMods, plan.Route);
+                File.Copy(spot.Track, track);
+                stagedSpot = track;
+            }
             string data = Path.Combine(VirageHome, "data"), graphics = Path.Combine(run, "settings.ini");
             // Fresh every time: only the game's own settings come from the player's folder.
             if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
@@ -254,16 +277,20 @@ internal sealed partial class Backend
             if (plan.Board is null && File.Exists(Path.Combine(PlayerProfiles.Data, gameSettings)))
                 File.Copy(Path.Combine(PlayerProfiles.Data, gameSettings), Path.Combine(data, gameSettings));
             var chosen = WriteBenchmarkGraphics(graphics, catalog, plan.Uncapped, plan.Board);
-            VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
-            if (plan.Board is not null) VirageRun.ApplyPortWatch(start, plan.Board);
+            if (plan.Ab is not null) ApplyAbSettings(graphics, catalog, plan.Ab, chosen);
             chosen["console"] = seriesX ? "series-x" : "series-s";
-            chosen["output"] = start.Environment.TryGetValue("LARP_RESOLUTION", out string? output) ? output ?? "" : "";
+            chosen["output"] = plan.Board?.Output ?? (start.Environment.TryGetValue("LARP_RESOLUTION", out string? output) ? output ?? "" : "");
             chosen["ray_tracing"] = plan.Board is not null ? "hardware" : PreviewRt;
             File.WriteAllText(Path.Combine(run, "port.json"), VirageRun.Manifest(runnerName, chosen));
 
-            string series = Path.Combine(run, "series");
-            int exitCode = await RunBenchmarkGame(start, run, stop.Token,
-                plan.Short ? () => VirageRun.DowntownPass(series) is not null : null);
+            VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
+            if (plan.Board is not null) VirageRun.ApplyPortWatch(start, plan.Board, plan.PortWatch, plan.Short);
+            using var gameOver = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            Task shots = plan.Ab is null ? Task.CompletedTask : ApplyAbStart(start, plan, run, gameOver.Token);
+
+            int exitCode = await RunBenchmarkGame(start, run, stop.Token);
+            gameOver.Cancel();
+            await shots;
             string log = Path.Combine(VirageMods, "VIrage", "VIrage.log");
             if (File.Exists(log)) File.Copy(log, Path.Combine(run, "VIrage.log"), overwrite: true);
             if (stop.IsCancellationRequested)
@@ -280,6 +307,17 @@ internal sealed partial class Backend
             or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
         {
             result = result with { Message = "Could not run the benchmark. " + error.Message };
+        }
+        finally
+        {
+            if (stagedSpot is not null)
+            {
+                try { File.Delete(stagedSpot); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    result = result with { Message = result.Message + " Could not remove the temporary track. " + e.Message };
+                }
+            }
         }
         try
         {
@@ -299,9 +337,8 @@ internal sealed partial class Backend
         PushState();
     }
 
-    /// Runs the game to its end, or until <paramref name="enough"/> says a short run has what it needs.
-    private static async Task<int> RunBenchmarkGame(ProcessStartInfo start, string run, CancellationToken stop,
-        Func<bool>? enough)
+    /// VIrage ends both lengths of run. Only Stop closes the game early.
+    private static async Task<int> RunBenchmarkGame(ProcessStartInfo start, string run, CancellationToken stop)
     {
         using var stdout = new FileStream(Path.Combine(run, "game-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
         using var stderr = new FileStream(Path.Combine(run, "game-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
@@ -315,20 +352,7 @@ internal sealed partial class Backend
             try { game.Kill(entireProcessTree: true); }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
         }
-        using (stop.Register(Close))
-        {
-            Task exit = game.WaitForExitAsync();
-            while (enough is not null && !exit.IsCompleted)
-            {
-                await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(2)));
-                if (exit.IsCompleted || !enough()) continue;
-                // The pass's files are written; give VIrage a moment to finish its report.
-                await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(10)));
-                if (!exit.IsCompleted) Close();
-                break;
-            }
-            await exit;
-        }
+        using (stop.Register(Close)) await game.WaitForExitAsync();
         await output;
         return detached?.ExitCode ?? game.ExitCode;
     }
@@ -337,24 +361,22 @@ internal sealed partial class Backend
         int exitCode, CancellationToken stop)
     {
         string series = Path.Combine(run, "series");
-        // A short run is its downtown pass alone, however the game was closed after it.
-        string? downtown = plan.Short ? VirageRun.DowntownPass(series) : null;
-        string[] folders = downtown is null ? VirageRun.SeriesFolders(series) : [downtown];
+        string[] folders = VirageRun.SeriesFolders(series);
         string[] summaries = [.. folders.Select(folder => Path.Combine(folder, "series_summary.json"))
             .Where(File.Exists).Select(File.ReadAllText)];
         // One report over all parts of a track. A plain route has VIrage's own.
         if (folders.Length > 1)
             await RunVirageApp(["report", .. folders, "--out", Path.Combine(run, "report.html")], null, stop);
-        else if (downtown is not null && File.Exists(Path.Combine(downtown, "report.html")))
-            File.Copy(Path.Combine(downtown, "report.html"), Path.Combine(run, "report.html"), overwrite: true);
-        if (downtown is null && VirageRun.Failure(File.Exists(Path.Combine(run, "virage-loaded.txt")), exitCode) is { } failure)
+        else if (folders.Length == 1 && folders[0] != series && File.Exists(Path.Combine(folders[0], "report.html")))
+            File.Copy(Path.Combine(folders[0], "report.html"), Path.Combine(run, "report.html"), overwrite: true);
+        if (VirageRun.Failure(File.Exists(Path.Combine(run, "virage-loaded.txt")), exitCode) is { } failure)
             return result with { Message = failure };
-        if (plan.Short && downtown is null) return result with { Message = "The game closed before the downtown pass finished." };
+        if (plan.Short && VirageRun.DowntownPass(series) is null) return result with { Message = "The game closed before the downtown pass finished." };
         if (folders.Length == 0) return result with { Message = "VIrage wrote no result." };
         // VIrage's rule: only what its verifier accepts is a result.
         if ((await RunVirageApp(["verify", .. folders], Path.Combine(run, "verify.log"), stop)).ExitCode != 0)
             return result with { Message = "VIrage's check rejected the result. verify.log has the reason." };
-        if (plan.Route.EndsWith(".toml", StringComparison.Ordinal))
+        if (plan.Route.EndsWith(".toml", StringComparison.OrdinalIgnoreCase))
         {
             var resolved = await RunVirageApp(["resolve-track", Path.Combine(VirageMods, plan.Route.Replace('/', '\\')), "--json"], null, stop);
             string? track = resolved.ExitCode == 0 ? JsonNode.Parse(resolved.Output)?["track_sha256"]?.GetValue<string>() : null;

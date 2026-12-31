@@ -102,6 +102,8 @@ internal sealed partial class Backend
         ApplyKeroseneKeyDefaults();
         foreach (var (path, on) in ModFiles(settings, GameDirectory(), soloSandbox).ToList())
             SetModFile(path, on);
+        if (BenchSpotsInstalled)
+            BenchSpots.Sync(KeroseneMods, BenchSpotSource(), KeroseneInstalled, File.Exists(Path.Combine(KeroseneMods, "Kerosene.asi")));
         foreach (var place in ModPlaces) ModModes.Apply(place, settings.ModModes, soloSandbox);
     }
 

@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../omega-launcher/Web/VirageRun.cs" Link="VirageRun.cs" />
+    <Compile Include="../omega-launcher/BenchSpots.cs" Link="BenchSpots.cs" />
+    <EmbeddedResource Include="../../bench/custom/**/*.toml;../../bench/custom/**/*.json;../../bench/custom/**/spot.txt" LogicalName="bench-custom/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../omega-launcher/Web/SessionReport.cs" Link="SessionReport.cs" />
     <Compile Include="../omega-launcher/Web/PlayLogs.cs" Link="PlayLogs.cs" />
     <Compile Include="../omega-launcher/Web/RunnerEnvironment.cs" Link="RunnerEnvironment.cs" />
@@ -34,6 +36,8 @@
     <Compile Include="../omega-launcher/RunnerFolder.cs" Link="RunnerFolder.cs" />
     <Compile Include="../omega-launcher/RunnerSlots.cs" Link="RunnerSlots.cs" />
     <Compile Include="../omega-launcher/ModModes.cs" Link="ModModes.cs" />
+    <Compile Include="../omega-launcher/TestScenes.cs" Link="TestScenes.cs" />
+    <Compile Include="../omega-launcher/BenchSpotFiles.cs" Link="BenchSpotFiles.cs" />
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
     <Compile Include="../omega-launcher/StorageTransfer.cs" Link="StorageTransfer.cs" />

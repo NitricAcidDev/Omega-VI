@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "omega-bench-spots"
+description = "Save the rendered camera as a VIrage benchmark track from Kerosene."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "omega_spots"
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[profile.release]
+panic = "abort"

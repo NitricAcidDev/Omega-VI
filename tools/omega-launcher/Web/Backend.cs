@@ -160,8 +160,17 @@ internal sealed partial class Backend
             case "autosaveRestoreGo": return await RestoreSaves(Str(args, "id"), autosave: true);
             case "virageInstall": await ChangeVirageAsync(remove: false); return null;
             case "virageRemove": await ChangeVirageAsync(remove: true); return null;
+            case "benchmarkScenes": return BenchmarkScenes().Select(scene => new { id = scene.Id, name = scene.Name });
             case "benchmarkStart": return StartBenchmark(args);
             case "benchmarkStop": return StopBenchmark();
+            case "benchSpotsSet": return SetBenchSpots(Bool(args, "on"));
+            case "benchSpotsList": return ListBenchSpots();
+            case "benchSpotCopy": return CopyBenchSpot(Str(args, "name"));
+            case "benchSpotFolder": return OpenBenchSpot(Str(args, "name"));
+            case "benchSpotDelete": return DeleteBenchSpot(Str(args, "name"));
+            case "benchSpotRename": return RenameBenchSpot(Str(args, "name"), Str(args, "next"));
+            case "benchSpotRepo": return AddBenchSpotToRepo(Str(args, "name"), Bool(args, "replace"));
+            case "testScene": return StartTestScene(Str(args, "id"));
             case "benchmarkReport": return OpenBenchmark(Str(args, "id"), report: true);
             case "benchmarkZip": return ZipBenchmark(Str(args, "id"));
             case "benchmarkPortWatch": WebLauncher.OpenExternal(PortWatchReportPage); return null;
@@ -770,6 +779,7 @@ internal sealed partial class Backend
             build = Versions(),
             vise = ViseState(),
             benchmark = BenchmarkState(),
+            testScenes = TestSceneState(),
             achievements = AchievementsState(),
             checks = new
             {

@@ -1,0 +1,18 @@
+{
+  "name": "trees-night",
+  "about": "Trees and lamps at 23:00, for tree, leaf and shadow flicker. Camera on a lamp-lit road with palms and bushes, checked in a test run.",
+  "track": "trees-night.toml",
+  "routeSeconds": 32,
+  "runs": 2,
+  "warmUp": true,
+  "settings": { "frame_generation": "off" },
+  "variants": [
+    { "name": "raw-off", "settings": { "raw_reflections": "off" } },
+    { "name": "raw-on", "settings": { "raw_reflections": "on" } }
+  ],
+  "shots": [
+    { "name": "still", "at": 6, "count": 16 },
+    { "name": "moving", "at": 20, "count": 16 }
+  ],
+  "score": { "region": [0.0, 0.0, 1.0, 1.0] }
+}

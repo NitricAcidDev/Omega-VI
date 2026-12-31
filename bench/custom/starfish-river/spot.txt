@@ -1,0 +1,7 @@
+name = starfish-river
+camera = 471, 506, 5
+yaw = 110
+pitch = -7
+hour = 22
+weather = am_clear
+player = 471, 506, 5

@@ -16,6 +16,7 @@ BugReportTests.Run(Check);
 SaveBackupsTests.Run(Check);
 ProPresetTests.Run(Check);
 PicturePresetTests.Run(Check);
+BenchSpotsTests.Run(Check);
 
 Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
     "Stable detects a newer release even when the installed commit count is higher");
@@ -639,6 +640,39 @@ Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content fo
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
 Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
 
+// The graphics test scenes (TestScenes.cs).
+{
+    string slot = Directory.CreateTempSubdirectory("omega-scenes-").FullName;
+    try
+    {
+        string scenes = Directory.CreateDirectory(Path.Combine(slot, "test-scenes", "scenes")).FullName;
+        File.WriteAllText(Path.Combine(scenes, "glass.txt"), "# a = b\nname = Glass panes\nabout = See = through\nprop = a ; 1, 2, 3\n");
+        Check(TestScenes.List(slot).Length == 0 && TestScenes.List(null).Length == 0, "no test scenes without their plugin");
+        File.WriteAllText(Path.Combine(slot, "test-scenes", TestScenes.Plugin), "plugin");
+        Check(TestScenes.List(slot) is [("glass", "Glass panes", "See = through")], "a test scene is listed by its file's name");
+        string mods = Path.Combine(slot, "mods"), off = Path.Combine(slot, "ViceHook.dll.off");
+        bool refused = false;
+        try { TestScenes.Prepare(slot, mods, [off]); } catch (IOException) { refused = true; }
+        File.WriteAllText(off, "host");
+        TestScenes.Prepare(slot, mods, [Path.Combine(slot, "ViceHook.dll"), off]);
+        Check(refused && File.ReadAllText(Path.Combine(mods, TestScenes.Host)) == "host" && File.Exists(off) &&
+            File.Exists(Path.Combine(mods, TestScenes.Plugin)), "a scene copies a ViceHook that is switched off and leaves it so");
+        string status = Path.Combine(slot, "status.txt");
+        File.WriteAllText(status, "state = ready\nplaced = 9\n");
+        var asked = new System.Diagnostics.ProcessStartInfo();
+        TestScenes.Ask(asked, slot, "glass", status, benchmark: true);
+        Check(asked.Environment["OMEGA_TEST_SCENE"] == "glass" && asked.Environment["OMEGA_TEST_SCENE_BENCH"] == "1" &&
+            TestScenes.Problem(status) is not null, "an earlier run's status does not count");
+        File.WriteAllText(status, "state = ready\nplaced = 9\nmissing = a|b\n");
+        Check(TestScenes.Problem(status) is null, "a scene with a missing prop still counts");
+        File.WriteAllText(status, "state = placing\nplaced = 0\n");
+        Check(TestScenes.Problem(status) is not null, "a scene still being placed is no result");
+        File.WriteAllText(status, "state = ready\nplaced = 0\n");
+        Check(TestScenes.Problem(status) is not null, "a scene with nothing in it is no result");
+    }
+    finally { Directory.Delete(slot, recursive: true); }
+}
+
 // The Benchmark page's runs (Web/VirageRun.cs).
 {
     var bench = new System.Diagnostics.ProcessStartInfo();
@@ -664,31 +698,77 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
     var pins = VirageRun.PortWatchChanges(x, true, "fsr", ["shadow_quality", "rt_local_shadows"]).ToDictionary(p => p.Key, p => p.Value);
     Check(pins["upscaler"] == "dlss" && pins["upscaler_mode"] == "quality" && pins["ray_reconstruction"] == "on" &&
         pins["raw_reflections"] == "on" && pins["shadow_quality"] == "" && pins["motion_blur"] == "off" &&
-        pins["rt_directional_shadows"] == "ultra" && pins["rt_local_shadows"] == "ultra",
-        "PortWatch Series X is DLSS Quality with Ultra ray-traced shadows and no motion blur");
+        pins["rt_directional_shadows"] == "low" && pins["rt_local_shadows"] == "low",
+        "PortWatch Series X is DLSS Quality with Low ray-traced shadows and no motion blur");
     var other = VirageRun.PortWatchChanges(s, false, "xess", []).ToDictionary(p => p.Key, p => p.Value);
     Check(other["upscaler"] == "xess" && other["upscaler_mode"] == "ultra quality" && other["raw_reflections"] == "off" &&
         other["rt_directional_shadows"] == "low" && other["rt_local_shadows"] == "low",
         "PortWatch Series S keeps XeSS on Ultra Quality, with Low ray-traced shadows");
     bench.Environment["LARP_UPSCALER_SCALE"] = "0.5";
     bench.Environment["LARP_DLSS_PRESET"] = "m";
-    VirageRun.ApplyPortWatch(bench, x);
+    VirageRun.ApplyPortWatch(bench, x, portWatch: true, shortRun: false);
     Check(bench.Environment["LARP_RESOLUTION"] == "3840x2160" && bench.Environment["LARP_RT"] == "hardware" &&
         !bench.Environment.ContainsKey("LARP_UPSCALER_SCALE") && bench.Environment["LARP_DLSS_PRESET"] == "k" &&
         bench.Environment["VIRAGE_PRESET"] == "portwatch-series-x",
         "PortWatch output, preset and Quality win over launch variables");
-    VirageRun.ApplyPortWatch(bench, s);
+    VirageRun.ApplyPortWatch(bench, s, portWatch: true, shortRun: true);
+    Check(bench.Environment["VIRAGE_PRESET"] == "portwatch-short-series-s", "a short run is VIrage's own short preset");
     Check(bench.Environment["LARP_RESOLUTION"] == "1920x1080" && bench.Environment["OMEGA_SUN_LOW_UP"] == "0" &&
         bench.Environment["OMEGA_SUN_SHADOWS"] == "0" && bench.Environment["OMEGA_LIVE_SWITCHES"] == "0" &&
         bench.Environment["OMEGA_PLAY_TEST"] == "0", "nothing raises Series S shadows or switches during the run");
     string install = ModScripts.Read(typeof(VirageRun).Assembly, "Install-VIrage.ps1") ?? "";
-    Check(install.Contains($"$version = '{VirageRun.Version}'"), "the page and the install script name one VIrage release");
+    Check(install.Contains("releases/latest") && install.Contains($"$minimumVersion = '{VirageRun.MinimumVersion}'") &&
+        install.Contains("digest") && !install.Contains("$sha256 = '"), "VIrage is the newest release, checked against GitHub's digest");
+    Check(VirageRun.Supported("1.1.2") && VirageRun.Supported("1.4.0") && !VirageRun.Supported("1.1.1") &&
+        !VirageRun.Supported("2.0.0") && !VirageRun.Supported(null), "VIrage 1.x from 1.1.2 runs");
+
+    string scenesRoot = Directory.CreateTempSubdirectory("omega-scenes-").FullName;
+    try
+    {
+        string mods = Path.Combine(scenesRoot, "mods"), local = Path.Combine(scenesRoot, "local"), shipped = Path.Combine(scenesRoot, "shipped");
+        Directory.CreateDirectory(Path.Combine(mods, "tracks", "zones"));
+        File.WriteAllText(Path.Combine(mods, "tracks", "zones", "new-harbour.toml"), "");
+        File.WriteAllText(Path.Combine(mods, "tracks", "zones", "fast-drive.toml"), "");
+        VirageRun.UnpackScenes(shipped);
+        var listed = VirageRun.Scenes(mods, local, shipped);
+        Check(listed[0].Id == "portwatch" && listed.Single(scene => scene.Id == "zone-new-harbour").Name == "New harbour" &&
+            listed.All(scene => scene.Id != "zone-fast-drive"), "a newer VIrage's zones appear once");
+        Check(listed.Any(scene => scene.Name == "starfish-balcony (Custom)") && listed.Any(scene => scene.Name == "starfish-river (Custom)"),
+            "the repository's scenes ship with the launcher");
+        string mine = Directory.CreateDirectory(Path.Combine(local, "spots", "starfish-river")).FullName;
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(shipped, "spots", "starfish-river")))
+            File.Copy(file, Path.Combine(mine, Path.GetFileName(file)));
+        listed = VirageRun.Scenes(mods, local, shipped);
+        Check(listed.Single(scene => scene.Id == "spot-starfish-river").Spot!.Folder == mine, "a local spot wins over a shipped one");
+        var seriesX = VirageRun.Boards[0];
+        Check(VirageRun.ChooseScene(listed, "portwatch", seriesX, "short") is { PortWatch: true, Route: VirageRun.ShortTrack } &&
+            VirageRun.ChooseScene(listed, "portwatch", seriesX, "full") is { PortWatch: true, Short: false } &&
+            !VirageRun.ChooseScene(listed, "city", seriesX, "short").PortWatch, "only PortWatch's own run counts for PortWatch");
+        foreach (var (id, board) in new[] { ("portwatch", (VirageRun.Board?)null), ("../x", seriesX), ("spot-none", seriesX) })
+        {
+            bool refused = false;
+            try { VirageRun.ChooseScene(listed, id, board, "short"); }
+            catch (ArgumentException) { refused = true; }
+            Check(refused, "an unlisted scene is refused: " + id);
+        }
+    }
+    finally { Directory.Delete(scenesRoot, recursive: true); }
+
+    Check(VirageRun.Resolution("""{"settings":{"start":{"applied":{"output":[3840,2160],"render":[2560,1440]}}},"port_settings":{"settings":{"upscaler":"dlss","upscaler_mode":"quality"}}}""") == "4K, from 1440p, DLSS Quality" &&
+        VirageRun.Resolution("""{"settings":{"start":{"applied":{"output":[1920,1080],"render":[1920,1080]}}}}""") == "1080p" &&
+        VirageRun.Resolution("""{"settings":{"start":{"applied":{"output":[3840,2160],"render":[2560,1440]}}},"port_settings":{"settings":{"upscaler":"default","upscaler_mode":"quality"}}}""") == "4K, from 1440p, Quality",
+        "a run's resolution is read from its own document");
+    Check(new[] { "x", "{}", "[]", """{"settings":{"start":{"applied":{"output":[1,"a"]}}}}""", """{"settings":5}""" }
+        .All(json => VirageRun.Resolution(json) is null), "a document without a size gives no resolution");
+    var old = new VirageRun.Result("a", default, 1, true, true, "Series X", "", "1.0.0", "", "", []);
+    Check(VirageRun.PresetOf(old) is null && VirageRun.PresetOf(old with { PortWatch = true }) == "PortWatch Series X" &&
+        VirageRun.PresetOf(old with { Preset = "Current settings" }) == "Current settings", "an older run's preset is not guessed");
 
     string series = Directory.CreateTempSubdirectory("omega-virage-").FullName;
     try
     {
         string first = Directory.CreateDirectory(Path.Combine(series, "pass_01_a")).FullName;
-        string second = Directory.CreateDirectory(Path.Combine(series, "pass_02_downtown")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(series, "pass_02_vice-city-downtown-1")).FullName;
         foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
             File.WriteAllText(Path.Combine(first, name), "{}");
         File.WriteAllText(Path.Combine(second, "prewarm.json"), "{}");
@@ -700,9 +780,13 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         Check(VirageRun.DowntownPass(series) == second, "the second pass is the downtown one");
         string zip = Path.Combine(series, "portwatch-results.zip");
         VirageRun.ZipPasses(series, zip);
+        string shortSeries = Directory.CreateDirectory(Path.Combine(series, "short", "pass_01_vice-city-downtown-1-day-night")).FullName;
+        foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
+            File.WriteAllText(Path.Combine(shortSeries, name), "{}");
+        Check(VirageRun.DowntownPass(Path.Combine(series, "short")) == shortSeries, "a short run's downtown pass is its first");
         using var archive = System.IO.Compression.ZipFile.OpenRead(zip);
         var names = archive.Entries.Select(entry => entry.FullName).ToHashSet();
-        Check(names.Contains("pass_01_a/run_01.csv") && names.Contains("pass_02_downtown/run_01.json") &&
+        Check(names.Contains("pass_01_a/run_01.csv") && names.Contains("pass_02_vice-city-downtown-1/run_01.json") &&
             !names.Any(name => name.StartsWith("pass_03", StringComparison.Ordinal)),
             "the ZIP holds each finished pass in its own folder");
     }

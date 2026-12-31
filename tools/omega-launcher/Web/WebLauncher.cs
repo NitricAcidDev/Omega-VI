@@ -319,6 +319,7 @@ internal sealed partial class WebLauncher : Form
                 loading.Hide();
                 reloadAttempted = false;
                 Screenshots();
+                AbTest();
                 return;
             }
             if (cmd == "startupFailed")
@@ -375,6 +376,24 @@ internal sealed partial class WebLauncher : Form
     internal void Emit(string name, object? data)
     {
         if (pageReady) Post(new { @event = name, data });
+    }
+
+    private bool abStarted;
+
+    /// `--ab-test <test.json> [--variants a,b] [--out <folder>]`: runs an A/B test (bench/README.md),
+    /// then closes. The exit code and the folder are in benchmarks\ab-last.json too.
+    private async void AbTest()
+    {
+        int at = Array.FindIndex(args, a => a.Equals("--ab-test", StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || at + 1 >= args.Length || abStarted) return;
+        abStarted = true;
+        string? Option(string name)
+        {
+            int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+        Environment.ExitCode = await backend.RunAbTest(args[at + 1], Option("--variants"), Option("--out"));
+        Close();
     }
 
     internal bool ScreenshotMode => args.Contains("--screenshot", StringComparer.OrdinalIgnoreCase);

@@ -1,0 +1,17 @@
+name = Mirror and chrome
+about = Cars, steel and mirrors in the late sun, turning slowly: sharp reflections that move, and a ball that shows in them.
+camera = 471, 506, 40
+yaw = 110
+pitch = -4
+hour = 17
+weather = am_clear
+still = 12
+slide = 20
+speed = 0.2
+
+vehicle = banshee ; -3, 9, -0.8 ; turn=60 spin=12
+vehicle = sultan ; 3.5, 10, -0.8 ; turn=-50
+prop = prop_am_steel_sheet_01a|prop_am_steel_sheet_02b ; 0, 7, -1.2
+prop = prop_am_jewel_mirror_01a ; -0.7, 3, 0
+prop = prop_am_conv_fridge_01c|prop_am_conv_fridge_02a ; 0.6, 8, 0 ; spin=15
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 5.5, -0.3 ; swing=3,7

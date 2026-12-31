@@ -1,0 +1,17 @@
+# No glossy floor can be made by name: a downtown street in the rain is one.
+name = Wet floor
+about = A downtown street in the rain at night, with lamps and a car standing on it: reflections and sparkle on wet ground.
+camera = -765.2, -810.5, 15.8
+yaw = -11
+pitch = -12
+hour = 22
+weather = am_rain
+still = 12
+slide = 20
+speed = 0.15
+
+vehicle = banshee ; 2.5, 10, -1 ; turn=150 ground
+prop = prop_am_worklight_01a|prop_am_worklight_01b ; -2.5, 9, -1 ; ground
+prop = prop_am_light_floor_torchiere_05a|prop_am_light_floor_01a ; 0, 12, -1 ; ground
+prop = prop_am_light_panel_led_01a|prop_am_light_panel_fluoro_01a ; -1, 14, 0
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 6, -0.8 ; swing=2.5,6

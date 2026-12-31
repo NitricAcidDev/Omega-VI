@@ -1,0 +1,19 @@
+{
+  "name": "water-river",
+  "about": "Down the river at 22:00, 390 m along its east side past Starfish Island, 5 m over the water, looking at the city: its lamps and their reflections while the eye moves. water_calm alone, and with water_steady. Raw off is in water-balcony.",
+  "track": "water-river.toml",
+  "routeSeconds": 26,
+  "runs": 1,
+  "starts": 1,
+  "warmUp": true,
+  "settings": { "frame_generation": "off", "ray_reconstruction": "on", "raw_reflections": "on" },
+  "variants": [
+    { "name": "calm", "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "0" } },
+    { "name": "steady", "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "1" } }
+  ],
+  "shots": [
+    { "name": "north", "at": 7, "count": 16 },
+    { "name": "south", "at": 19, "count": 16 }
+  ],
+  "score": { "region": [0.0, 0.4, 1.0, 1.0] }
+}

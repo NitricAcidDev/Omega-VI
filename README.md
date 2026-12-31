@@ -18,6 +18,8 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 
 [Join the Omega VI community on Fluxer](https://fluxer.gg/q8FDrM1F)
 
+[Support Omega VI on Ko-fi](https://ko-fi.com/nitricacid17)
+
 ## What you get
 
 - **Omega Runner NG**, the runner: the game's renderer on Direct3D 12 with ahead-of-time shader
@@ -33,7 +35,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
   rendering, plus the multiplayer options VI-MP and ReVIvedMP.
 - **Benchmark**: fixed routes through the city, flown and measured by
-  [VIrage](https://github.com/VIrage-bench/VIrage) with your settings or PortWatch’s Series X and S presets, with a result history.
+  [VIrage](https://github.com/VIrage-bench/VIrage) on the newest release, with your settings or PortWatch’s Series X and S presets, a scene list that takes your own scenes, and a result history.
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
   Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.
@@ -395,6 +397,7 @@ skuza-oss and its contributors (GPL-3.0). Its source, with Omega's changes, is i
 LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
 [Runner build](docs/runner-build.md) explains how the runner is built.
 The launcher's Benchmark page runs [VIrage](https://github.com/VIrage-bench/VIrage) (GPL-3.0-or-later), downloaded unchanged from its release.
+Its test scenes (`runner/test-scenes`) are loaded by [ViceHook](https://github.com/0x000NULL/vicehook) (MIT), use native ids from the GTA VI NativeDB (CC BY 4.0), and place props the way [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and its Spooner by Kyuhl do.
 The launcher's PS5 Pro setting values are adapted from [recompdev/tequila v0.3.0](https://github.com/recompdev/tequila) and LMB v0.6.3 (GPL-3.0), by way of Vodka's launcher.
 The 27 December 2026 fixes for raw reflections, frame generation, ray tracing scratch memory and buffer views are ported from [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-continued) (GPL-3.0-or-later); each commit names its author. Display choice and window memory are adapted from upstream 2c9af7d8 by ge1st and skuzadev, and the rough-surface reflection filter from [sh4rron/vcrr](https://github.com/sh4rron/vcrr) (GPL-3.0-or-later).
 The 30 December 2026 fixes for reflections on worn metal, leaves at night, lamp shadows, decals and exposure come by way of [Suspect Native 3.2.0](https://github.com/DKSus17/Suspect) by DKSuspect (GPL-3.0-or-later). They are the work of Darner (TrustNo1 and its contributors), pixzl, Mandy (OreoFR), clancy-larp (ka1qux), the Coroq contributors, Bionov (larp-more-better) and Kosko4578 (yotikz); each commit names its author.
