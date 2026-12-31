@@ -702,12 +702,63 @@ pub(crate) struct TablePlan {
     /// `every_slot`: every entry of the table. At the others a buffer
     /// view's bytes may be named by their place.
     pub(crate) slot_bits: Vec<u64>,
+    /// `slot_bits` with the entries of [`ended_entries`]; empty where the
+    /// table has none. Read through [`TablePlan::slot_bits`].
+    ended_bits: Vec<u64>,
     pub(crate) every_slot: bool,
     /// The constant views in the table the shader reads (`constant_reads`):
     /// dword of the view, end of its reads at fixed offsets, reads at
     /// computed ones. Diagnostics builds.
     #[cfg(feature = "diagnostics")]
     pub(crate) constant_reads: Vec<(u32, u32, u32)>,
+}
+
+/// Live switch `hit_record_ends` (F1 > Advanced "Test: hit_record_ends",
+/// `OMEGA_HIT_RECORD_ENDS`): off, the records of [`ended_entries`] are named by
+/// their bytes' place again, as before.
+static HIT_RECORD_ENDS: crate::playtest::Trial =
+    crate::playtest::Trial::by_hand("hit_record_ends", "OMEGA_HIT_RECORD_ENDS", true);
+
+/// The entries of table `slot` whose reads may pass the end of the title's view
+/// and rely on the zeros the console gives there. A buffer view named by its
+/// bytes' place has no end: such a read gives whatever memory follows.
+///
+/// They are the 64-byte records of the programs that look up what a ray hit. An
+/// object drawn in a batch reads its paint there by its number in the batch, and
+/// where the batch has no paint of its own the title binds one record: every
+/// object but the first reads past it, and flashed in another colour in
+/// reflections. The programs are known by two lists of the scene's records that
+/// only they read, of 68 and of 116 bytes each.
+///
+/// From Mandy (GPL-3.0-or-later, github.com/MandyFR/mandy, `ended_entries`),
+/// which says it adapted it from a GPL-3.0-or-later port.
+fn ended_entries(table_used: &[larp_shader::UsedResource], slot: u8) -> Vec<u32> {
+    let records =
+        |stride| table_used.iter().filter(move |u| u.kind == larp_shader::ResourceType::Srv && u.stride == stride);
+    if records(68).next().is_none() || records(116).next().is_none() {
+        return Vec::new();
+    }
+    records(64).filter(|u| u.slot == slot).map(|u| u.table_offset_dwords / 8).collect()
+}
+
+/// `bits` with a bit set for each of `entries`.
+fn with_entries(mut bits: Vec<u64>, entries: impl IntoIterator<Item = u32>) -> Vec<u64> {
+    for entry in entries {
+        let at = entry as usize / 64;
+        if bits.len() <= at {
+            bits.resize(at + 1, 0);
+        }
+        bits[at] |= 1 << (entry % 64);
+    }
+    bits
+}
+
+impl TablePlan {
+    /// The entries to name by a view's slot alone, with the switch as it is.
+    #[inline]
+    pub(crate) fn slot_bits(&self) -> &[u64] {
+        if !self.ended_bits.is_empty() && HIT_RECORD_ENDS.on() { &self.ended_bits } else { &self.slot_bits }
+    }
 }
 
 pub(crate) struct InlinePlan {
@@ -845,6 +896,10 @@ impl Plan {
                 let mut halves: Vec<u32> = half_dwords.iter().map(|d| d / 8).collect();
                 halves.sort_unstable();
                 halves.dedup();
+                let alone = with_entries(
+                    Vec::new(),
+                    host.slot_views.iter().filter(|v| v.0 == slot && v.1 != larp_shader::emit::EVERY_ENTRY).map(|v| v.1),
+                );
                 TablePlan {
                     slot,
                     used,
@@ -853,16 +908,10 @@ impl Plan {
                     indexed: host.root_indexed_views.iter().filter(|v| v.table_slot == slot).copied().collect(),
                     halves,
                     half_dwords,
-                    slot_bits: {
-                        let mut bits = Vec::new();
-                        for v in host.slot_views.iter().filter(|v| v.0 == slot && v.1 != larp_shader::emit::EVERY_ENTRY) {
-                            let at = v.1 as usize / 64;
-                            if bits.len() <= at {
-                                bits.resize(at + 1, 0u64);
-                            }
-                            bits[at] |= 1 << (v.1 % 64);
-                        }
-                        bits
+                    slot_bits: alone.clone(),
+                    ended_bits: {
+                        let ended = ended_entries(&table_used, slot);
+                        if ended.is_empty() { Vec::new() } else { with_entries(alone, ended) }
                     },
                     every_slot: host.slot_views.contains(&(slot, larp_shader::emit::EVERY_ENTRY)),
                     #[cfg(feature = "diagnostics")]
@@ -4111,5 +4160,26 @@ pub(super) mod tests {
             vis: D3D12_SHADER_VISIBILITY_ALL.0,
         };
         assert_ne!(k1, k14);
+    }
+}
+
+#[cfg(test)]
+mod ended_entries_tests {
+    use larp_shader::{ResourceType, RootType, UsedResource};
+
+    use super::ended_entries;
+
+    fn read(kind: ResourceType, slot: u8, entry: u32, stride: u32) -> UsedResource {
+        UsedResource { kind, root: RootType::Table, table_offset_dwords: entry * 8, lower_bound: 0, stride, dwords: 4, user_data: 0, slot }
+    }
+
+    #[test]
+    fn only_the_lookups_of_what_a_ray_hit_have_records_with_an_end() {
+        use ResourceType::{Srv, Uav};
+        let lookup = [read(Srv, 2, 0, 68), read(Srv, 2, 1, 116), read(Srv, 2, 70, 64), read(Srv, 3, 5, 64), read(Uav, 2, 9, 64), read(Srv, 2, 11, 32)];
+        assert_eq!((ended_entries(&lookup, 2), ended_entries(&lookup, 3), ended_entries(&lookup, 4)), (vec![70], vec![5], vec![]));
+        // Without one of the two lists it is another program, and its records stay as they are.
+        assert!(ended_entries(&lookup[1..], 2).is_empty());
+        assert!(ended_entries(&[lookup[0], lookup[2]], 2).is_empty());
     }
 }
