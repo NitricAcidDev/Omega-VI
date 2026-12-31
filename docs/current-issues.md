@@ -97,6 +97,24 @@ specks stay out. Cost: one 3x3 read in the guide pass that already runs, well un
 broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: the club
 with the switch both ways, and Raw off for comparison.
 
+## Sparkling dots in glossy floors (31 December)
+
+In a car park by day the dark floor was full of small white and yellow dots where it mirrors the bright openings
+(raw reflections on, 1280x720 to 1920x1080). In a recording 85 % of the dots were still in place half a second later
+with the camera still, and they moved with the floor while walking, so they are not new noise in each frame. Likely
+cause, not proven in game: the floor's bumps send the rays of a few pixels to the opening and those beside them to the
+dark. The title spreads the rays over their neighbours after this pass; raw mode leaves that out, and Ray
+Reconstruction keeps the lone pixels. 16x anisotropic filtering may add to it, as it keeps the bumps sharper on a
+slanted floor. The water filter does not cover floors, and keeping more of the frame before would keep these dots too.
+Fix: live switch `reflection_dots` (`OMEGA_REFLECTION_DOTS=0`, or "Test: reflection_dots" in F1) in the opaque pass
+(`rrraw/energy.rs`). Where much of the light around a pixel is in lone pixels, the pixel takes 85 % of its light from
+its surroundings; the total light stays. Mirrors, edges, lines and lamps keep their own rays. **Not compiled**: the
+shader compiles with FXC; the unit test, the cargo build and the policy check are still to run. In a small simulation
+without the denoiser the unevenness of scattered dots fell by about 80 % and the light changed by at most 3 %. Cost: an
+estimate of 0.1 to 0.3 ms; measure with `rrraw_energy_time_at_720p`. Left to check: the car park with the switch both
+ways, wet roads at night, and that polished floors do not look flat. It does nothing with `OMEGA_RAW_ROUGH_MEAN=1`, and
+`OMEGA_RAW_FAST_ENERGY=1` has no effect while it is on.
+
 ## Volumetric fog (30 December)
 
 Club haze looked flat and soft, with no light shafts (branch `volumetric-fog`, uncompiled). Cause found in the
