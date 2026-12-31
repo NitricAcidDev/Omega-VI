@@ -1,5 +1,20 @@
 # Omega VI current issues
 
+## Single sounds cut out (30 December)
+
+Different sounds stop for a moment while the rest play on. First reported on V1321, still there on V1374, whose
+`single sounds over 30 s` line (31 December) shows the decoders working: no refused, failed or late packet. But
+sound files wait in the shared storage queue behind models and textures, up to 1.8 s, and every half minute of play
+outside menus with 90 or more dry Opus streams (`gaps`) had a sound read waiting over 500 ms. Sounds-first (V1374) only helped a sound
+at the front of its queue, and the helpers new in V1374 could hold eight reads each while standing still on a busy
+processor. Now what stands before a sound in its queue goes first with it, no handful is taken while a sound waits, and
+deep helpers take one read at a time (`OMEGA_SOUND_FIRST=0`: off). Not compiled yet.
+
+What began it is likely, not proven: a8b84e0e (detailed models from twice as far, on by default) first ran in V1321.
+Waits over 500 ms: none in 18 windows of V1291, about 3 % of 466 in V1321. Left: play, then read `told_late`,
+`told_longest_ms` and `stood_before` in the `sound reads` line. If sounds still come late, compare
+`OMEGA_CONSOLE_STREAM_SIZE=0` on the same drive.
+
 ## Photo mode photos not in Pictures (31 December)
 
 With native keys on, photo mode's Save photo wrote PNGs to `mod-data\native-binds\photos` (three on 31 December,

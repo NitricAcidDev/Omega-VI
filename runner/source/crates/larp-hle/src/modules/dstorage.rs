@@ -697,6 +697,12 @@ struct Lane {
     /// entries not written, reads running, and failures not yet reported.
     reads: VecDeque<(u64, QueuedRequest, Submission, Option<Destination>)>,
     destinations: Destinations,
+    /// How many of `reads` are sounds ([`sound`]).
+    sounds: usize,
+    /// The status entries behind which a sound waits to be told, and when it was submitted.
+    sound_marks: VecDeque<(u64, Instant)>,
+    /// When the last sound without a status entry behind it was submitted.
+    sound_unmarked: Option<Instant>,
     statuses: VecDeque<(u64, Status)>,
     // Reads can finish before the status closing their batch is submitted.
     unmarked_done_us: u64,
@@ -728,6 +734,8 @@ struct Job {
     burst: bool,
     /// Taken with another one of the same worker, which already counts as busy.
     extra: bool,
+    /// A sound, or a read that a sound of the same queue waits behind.
+    for_sound: bool,
     request: QueuedRequest,
     /// Its destination ([`Command::Read`]), taken when it has run.
     into: Option<Destination>,
@@ -1177,7 +1185,11 @@ fn work(scheduler: &'static Scheduler, role: Role, reader: usize, guard: bool) {
                 }
             }
         };
-        lanes.take_more(&first, guard, &mut more);
+        // Not for a deep helper: with every core busy it can stand still for a long time, with all
+        // the reads it holds.
+        if role != Role::Deep {
+            lanes.take_more(&first, guard, &mut more);
+        }
         drop(lanes);
         let mut next = Some(first);
         lanes = loop {
@@ -1186,7 +1198,7 @@ fn work(scheduler: &'static Scheduler, role: Role, reader: usize, guard: bool) {
         // A deep helper stays below normal on every PC.
         let adaptive = role != Role::Deep && adaptive_priority(auto, burst, shielded, reader);
         let mut priority = active_priority(base, burst, adaptive, job.boost, allow_above_normal, reader);
-        if auto && job.request.sound {
+        if auto && (job.for_sound || job.request.sound) {
             priority = sound::priority(priority);
         }
         if !shielded && priority != current && set_worker_priority(priority, burst) {
@@ -1354,10 +1366,12 @@ impl Lanes {
     /// ones, in the same order, that it would come back for one at a time. A large one ends the
     /// handful.
     fn take_more(&mut self, first: &Job, guard: bool, more: &mut VecDeque<Job>) {
-        if self.together < 2 || !small(&first.request) {
+        if self.together < 2 || !small(&first.request) || first.for_sound {
             return;
         }
-        while more.len() + 1 < self.together && self.deep() {
+        // A read in the hand waits for those before it, and holds back what its queue tells the
+        // title about later ones. No handful while a sound waits.
+        while more.len() + 1 < self.together && self.deep() && !self.sound_waits() {
             let Some(mut job) = self.start_read(first.burst, guard) else { return };
             job.extra = true;
             let large = !small(&job.request);
@@ -1396,7 +1410,7 @@ impl Lanes {
             waiting += lane.reads.len();
             waiting >= threshold
                 || (busy
-                    && lane.reads.front().is_some_and(|(_, read, ..)| lane.class >= 2 || self.sound_first && read.sound))
+                    && !lane.reads.is_empty() && (lane.class >= 2 || self.sound_first && lane.sounds != 0))
         })
     }
 
@@ -1424,14 +1438,19 @@ impl Lanes {
         Some(id)
     }
 
-    /// The queue whose next read is the sound that has waited longest. Only a queue's front counts:
-    /// what stands before a sound in its own queue is done first, as the title asked.
+    fn sound_waits(&self) -> bool {
+        self.sound_first && self.lanes.values().any(|lane| lane.sounds != 0)
+    }
+
+    /// The queue in which a sound waits, the one submitted first if there are several. Its next
+    /// read may be another file's: the title is told of a sound only when all that stands before it
+    /// in its queue is read too ([`Lane::flush`]), so those go first with it.
     fn waiting_sound(&self, fits: impl Fn(u64) -> bool) -> Option<u64> {
         self.lanes
             .iter()
             .filter_map(|(&id, lane)| {
                 let (seq, request, ..) = lane.reads.front()?;
-                (request.sound && fits(staging_bytes(request))).then_some((*seq, id))
+                (lane.sounds != 0 && fits(staging_bytes(request))).then_some((*seq, id))
             })
             .min()
             .map(|(_, id)| id)
@@ -1537,6 +1556,10 @@ impl Lanes {
         let class = lane.class;
         let (seq, request, submitted, into) = lane.reads.pop_front()?;
         lane.destinations.pop_front();
+        lane.sounds -= usize::from(request.sound);
+        if sound.is_some() && !request.sound {
+            sound::stood_before();
+        }
         if lane.bypasses >= MAX_HOL_BYPASS {
             stats::capped_start();
         }
@@ -1562,6 +1585,7 @@ impl Lanes {
             seq,
             burst,
             extra: false,
+            for_sound: sound.is_some(),
             request,
             into,
             staging,
@@ -1643,12 +1667,19 @@ impl Lanes {
             match command {
                 Command::Read(request, into) => {
                     lane.destinations.push(request.address_destination());
+                    if request.sound {
+                        lane.sounds += 1;
+                        lane.sound_unmarked = Some(submitted.at);
+                    }
                     lane.reads.push_back((seq, request, submitted, into))
                 }
                 Command::Status(mut status) => {
                     status.submitted = submitted.stamp;
                     status.submitted_at = score::enabled().then_some(submitted.at);
                     status.done_us = std::mem::take(&mut lane.unmarked_done_us);
+                    if let Some(at) = lane.sound_unmarked.take() {
+                        lane.sound_marks.push_back((seq, at));
+                    }
                     lane.statuses.push_back((seq, status));
                 }
             }
@@ -1714,6 +1745,9 @@ impl Lane {
             })),
             reads: VecDeque::new(),
             destinations: Destinations::default(),
+            sounds: 0,
+            sound_marks: VecDeque::new(),
+            sound_unmarked: None,
             statuses: VecDeque::new(),
             unmarked_done_us: 0,
             running: BTreeMap::new(),
@@ -1747,6 +1781,10 @@ impl Lane {
                 slot.publish(status.generation, status.done_us, result, poll_clock_us);
             }
             status.entry().store(result, Ordering::Release);
+            if let Some(&(_, at)) = self.sound_marks.front().filter(|(mark, _)| *mark == seq) {
+                self.sound_marks.pop_front();
+                sound::told(at.elapsed());
+            }
             if lane_id == 16 && let Some(at) = status.submitted_at {
                 sync_us = Some(at.elapsed().as_micros() as u64);
             }
@@ -1818,6 +1856,8 @@ impl Scheduler {
             }
         }
         lane.destinations.clear();
+        lane.sounds = 0;
+        lane.sound_marks.clear();
         lane.statuses.clear(); // releases their arrays
         if had_reads {
             lanes.publish_pressure();
@@ -4892,6 +4932,49 @@ mod queue_tests {
         };
         assert_eq!(order(false), [(1, 0), (1, 1), (1, 2), (2, 3)]);
         assert_eq!(order(true), [(2, 3), (1, 0), (1, 1), (1, 2)]);
+    }
+
+    #[test]
+    fn what_a_sound_waits_behind_goes_first_with_it() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.sound_first = true;
+        lanes.together = 8;
+        lanes.lanes.insert(1, Lane::new(2, 512));
+        lanes.lanes.insert(2, Lane::new(-1, 512));
+        lanes.clock[0] = 1 << 40;
+        push_small(&mut lanes, 1, DEEP * 2);
+        push_small(&mut lanes, 2, 2);
+        push_sound(&mut lanes, 2);
+        push_small(&mut lanes, 2, 1);
+        let mut more = VecDeque::new();
+        for (lane, for_sound) in [(2, true), (2, true), (2, true), (1, false)] {
+            let job = lanes.start().unwrap();
+            assert_eq!((job.lane, job.for_sound), (lane, for_sound));
+            // A handful only once no sound waits.
+            lanes.take_more(&job, false, &mut more);
+            assert_eq!(more.is_empty(), for_sound);
+            lanes.finish(&job, Ok(()));
+        }
+        assert_eq!(lanes.lanes[&2].sounds, 0);
+        for job in more {
+            lanes.finish(&job, Ok(()));
+        }
+    }
+
+    #[test]
+    fn a_sound_is_told_with_the_status_behind_it() {
+        let mut lanes = test_lanes(STAGING);
+        lanes.lanes.insert(1, Lane::new(2, 512));
+        push_small(&mut lanes, 1, 1);
+        push_sound(&mut lanes, 1);
+        let status = push_status(&mut lanes, 1);
+        assert_eq!(lanes.lanes[&1].sound_marks.len(), 1);
+        let (first, sound) = (lanes.start().unwrap(), lanes.start().unwrap());
+        lanes.finish(&sound, Ok(()));
+        assert_eq!(lanes.lanes[&1].sound_marks.len(), 1, "the read before it still runs");
+        lanes.finish(&first, Ok(()));
+        assert!(lanes.lanes[&1].sound_marks.is_empty());
+        drop(status);
     }
 
     #[test]
