@@ -71,6 +71,57 @@ const SITES: [Site; 7] = [
     },
 ];
 
+/// The title keeps between one and four of each four rays of glass by the angle the glass is seen
+/// at, the fewest straight on, and its own filters fill in the rest. Raw reflections have those
+/// filters off, so a pane falls into points while the camera turns. These four instructions read
+/// what that is decided by; raw, each reads a number of ours in its place and no ray is left out.
+/// Found by Darner (a89d4bf3, GPL-3.0-or-later). They are placed apart from [`SITES`]: without
+/// them raw reflections are as they were.
+///
+/// `OMEGA_GLASS_RAYS=0` (switch `glass_rays`, per start) leaves the title's counting.
+static GLASS_RAYS: larp_gpu::playtest::Trial =
+    larp_gpu::playtest::Trial::per_start("glass_rays", "OMEGA_GLASS_RAYS", true);
+
+const GLASS: [Site; 4] = [
+    // `vmovss xmm2, [..]`: the angle with the fewest rays, from 0 (straight on) to 1 (along it).
+    Site {
+        name: "glass_angle_fewest",
+        rva: 0x0358_EBFA,
+        stock: &[0xc5, 0xfa, 0x10, 0x15, 0x6e, 0xf5, 0x1d, 0x05],
+        change: Change::Stub(glass_fewest_stub),
+    },
+    // `vmovss xmm3, [..]`: the angle with all rays.
+    Site {
+        name: "glass_angle_all",
+        rva: 0x0358_EC06,
+        stock: &[0xc5, 0xfa, 0x10, 0x1d, 0x66, 0xf5, 0x1d, 0x05],
+        change: Change::Stub(glass_all_stub),
+    },
+    // `vmovss xmm0, [..]`: no more than this share of the points.
+    Site {
+        name: "glass_share",
+        rva: 0x0358_EE32,
+        stock: &[0xc5, 0xfa, 0x10, 0x05, 0xc2, 0xf1, 0x5b, 0x03],
+        change: Change::Stub(glass_share_stub),
+    },
+    // `vminss xmm0, xmm0, [..]`: the share the title lowers to on a slow card.
+    Site {
+        name: "glass_share_slow",
+        rva: 0x0358_EE59,
+        stock: &[0xc5, 0xfa, 0x5d, 0x05, 0x23, 0xb7, 0x5b, 0x07],
+        change: Change::Stub(glass_share_slow_stub),
+    },
+];
+
+/// The title's four numbers, in the order of [`GLASS`], and what leaves no ray out.
+const GLASS_THEIRS: [usize; 4] = [0x0876_E170, 0x0876_E174, 0x06B4_DFFC, 0x0AB4_A584];
+static GLASS_OURS: [AtomicU32; 4] = [
+    AtomicU32::new((-2.0f32).to_bits()),
+    AtomicU32::new((-1.0f32).to_bits()),
+    AtomicU32::new(1024.0f32.to_bits()),
+    AtomicU32::new(1024.0f32.to_bits()),
+];
+
 /// What `upscale_store` writes: whether half-size reflections are brought up to the full size.
 const UPSCALE: usize = 0x06B4_DF58;
 /// What the title compares at `cut_each_frame` and `no_screen_space`.
@@ -153,6 +204,59 @@ fn screen_space_stub(base: usize) -> Vec<u8> {
         Code::default().at(base + SCREEN_SPACE).then(&[0xc5, 0xf8, 0x2e, 0x01, POP_RCX, RET]),
         Code::default().then(&[0xf9, POP_RCX, RET]),
     )
+}
+
+/// An SSE load from `[rcx]` in the title's place: the title's own number after [`turn_stock`],
+/// ours before. `load` is the instruction with `[rcx]` for its operand; no flags change.
+fn glass_stub(base: usize, which: usize, load: &[u8; 4]) -> Vec<u8> {
+    Code::default().then(&[PUSH_RCX]).by_mode(
+        Code::default().at(base + GLASS_THEIRS[which]).then(load).then(&[POP_RCX, RET]),
+        Code::default().at(GLASS_OURS[which].as_ptr() as usize).then(load).then(&[POP_RCX, RET]),
+    )
+}
+
+fn glass_fewest_stub(base: usize) -> Vec<u8> {
+    glass_stub(base, 0, &[0xc5, 0xfa, 0x10, 0x11])
+}
+
+fn glass_all_stub(base: usize) -> Vec<u8> {
+    glass_stub(base, 1, &[0xc5, 0xfa, 0x10, 0x19])
+}
+
+fn glass_share_stub(base: usize) -> Vec<u8> {
+    glass_stub(base, 2, &[0xc5, 0xfa, 0x10, 0x01])
+}
+
+fn glass_share_slow_stub(base: usize) -> Vec<u8> {
+    glass_stub(base, 3, &[0xc5, 0xfa, 0x5d, 0x01])
+}
+
+/// All of glass's sites, or none. An error: one that failed could not be taken back.
+///
+/// # Safety
+/// As [`arm_at_boot`].
+unsafe fn glass_rays(base: usize) -> Result<(), String> {
+    if !GLASS_RAYS.on() {
+        return Ok(());
+    }
+    // SAFETY: the caller's mapped image, which holds every site.
+    let found = |site: &Site| unsafe { std::slice::from_raw_parts((base + site.rva) as *const u8, site.stock.len()) };
+    if let Some(site) = GLASS.iter().find(|site| found(site) != site.stock) {
+        println!("raw reflections: the game leaves rays of glass out: {} at title+{:#x} is not the retail game's", site.name, site.rva);
+        return Ok(());
+    }
+    // SAFETY: the caller's; the bytes there were just checked, and each stub is made for its site.
+    let placed = unsafe {
+        place(base, &GLASS, |target, site| match site.change {
+            Change::Data(raw) => larp_loader::patch(target, site.stock, raw),
+            Change::Stub(stub) => larp_loader::call_stub(target, site.stock, &stub(base)),
+        })
+    }?;
+    match placed {
+        Ok(()) => println!("raw reflections: no ray of glass is left out"),
+        Err((name, error)) => println!("raw reflections: the game leaves rays of glass out: {name} not placed: {error}"),
+    }
+    Ok(())
 }
 
 /// Whether the title traces its reflections for this run's raw reflections: at full size, at the
@@ -272,6 +376,8 @@ pub unsafe fn arm_at_boot(base: usize, reconstruction: bool) -> Result<(), Strin
         refuse("patch_failed");
         return Ok(());
     }
+    // SAFETY: the caller's.
+    unsafe { glass_rays(base) }?;
     ARMED.store(true, Relaxed);
     larp_gpu::rrraw::on_stand_down(TitleSwitch { turn: turn_stock, turned: is_stock });
     let report = ArmReport { sites: ArmReport::ALL_SITES, hooks: 0, title: TitleMode::Beer, reason: "ok" };
@@ -565,6 +671,40 @@ mod tests {
                 None => assert!(placed.is_ok() && now != start),
             }
         }
+    }
+
+    /// Each of glass's instructions names the number its stub reads for the title, and the stub
+    /// keeps rcx and the flags.
+    #[test]
+    fn glass_stubs_stand_for_the_titles_loads() {
+        for (n, site) in GLASS.iter().enumerate() {
+            let own = Decoder::with_ip(64, site.stock, site.rva as u64, DecoderOptions::NONE).decode();
+            assert_eq!((own.len(), own.ip_rel_memory_address()), (site.stock.len(), GLASS_THEIRS[n] as u64), "{}", site.name);
+            let Change::Stub(stub) = site.change else { panic!() };
+            let bytes = stub(0x1_4000_0000);
+            for raw in [false, true] {
+                let path = path(&bytes, raw);
+                assert_eq!(path.iter().fold(0, |all, i| all | i.rflags_modified()), 0, "{}", site.name);
+                let load = &path[path.len() - 3];
+                assert_eq!((load.code(), load.op0_register()), (own.code(), own.op0_register()), "{}", site.name);
+                assert_eq!(load.memory_base(), Register::RCX, "{}", site.name);
+                assert_eq!(path[0].code(), Op::Push_r64);
+                assert_eq!(path[path.len() - 2].code(), Op::Pop_r64);
+            }
+        }
+    }
+
+    /// As the title counts, with ours: four of four rays, at each angle and however many there are.
+    #[test]
+    fn no_ray_of_glass_is_left_out() {
+        let [none, all, share, slow] = std::array::from_fn(|i| f32::from_bits(GLASS_OURS[i].load(Relaxed)));
+        for angle in [0.0f32, 0.25, 0.5, 1.0] {
+            let (scale, bias) = (1.0 / (all - none), -none / (all - none));
+            assert_eq!((3.0 * (scale * angle + bias).clamp(0.0, 1.0)) as u32, 3);
+        }
+        let (points, share) = (3840.0f32 * 2160.0, share.min(slow));
+        let of_a_tile = share * 16384.0 * (share * points / (4.0 * points)).min(1.0) / (4.0 * 16384.0);
+        assert_eq!((4.0 * of_a_tile.min(1.0)) as u32, 4);
     }
 
     #[test]
