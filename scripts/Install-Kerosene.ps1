@@ -43,7 +43,7 @@ $entries = 'ViceHook.dll', 'Kerosene.asi', 'Kerosene'
 if ($Remove) {
     # Kerosene's own settings, bookmarks and outfits stay in mods-off\Kerosene for a later install.
     $off = Get-OmegaModFolder 'off' $omega
-    foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'ViceHook.log', 'omega-kerosene.txt', 'omega-kerosene-trailer-test.txt') {
+    foreach ($name in 'ViceHook.dll', 'Kerosene.asi', 'omega_spots.asi', 'omega_spots.asi.off', 'ViceHook.log', 'omega-kerosene.txt', 'omega-kerosene-trailer-test.txt') {
         $path = Join-Path $mods $name
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
     }

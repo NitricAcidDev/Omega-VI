@@ -604,11 +604,13 @@ internal sealed partial class Backend
 
     /// Whether the runner in `slot` has Omega's native keys beside it. A runner installed from a release
     /// package has none yet: the released launcher carries them and puts them there.
-    private static bool HasNativeKeys(string slot)
+    private static bool HasNativeKeys(string slot) =>
+        EnsureSlotFile(Path.Combine(slot, "native-binds", "omega_input.dll"), "native-keys.dll");
+
+    private static bool EnsureSlotFile(string dll, string resource)
     {
-        string dll = Path.Combine(slot, "native-binds", "omega_input.dll");
         if (File.Exists(dll)) return true;
-        using var carried = typeof(Backend).Assembly.GetManifestResourceStream("native-keys.dll");
+        using var carried = typeof(Backend).Assembly.GetManifestResourceStream(resource);
         if (carried is null) return false;
         try
         {

@@ -1,5 +1,13 @@
 # Omega VI current issues
 
+## Custom benchmark spots (31 December)
+
+**Benchmark → My spots** installs the optional Kerosene add-on. The switch starts off.
+The API layout was checked against Kerosene's ABI 1.3 header and the shot maths against
+`New-AbTrack.ps1`. No builds or game runs during measurements. Next, run the plugin and
+launcher tests, then check Ctrl+Shift+B from a free camera, clipboard text, Story/Sandbox
+switching and a replay with current settings and with a preset.
+
 ## Graphics test scenes (31 December)
 
 `runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet

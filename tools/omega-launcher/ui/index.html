@@ -420,6 +420,17 @@
         <button class="link" id="benchSource">Powered by VIrage</button><span class="muted small">GPL-3.0-or-later</span>
       </div>
     </div>
+    <div class="card" id="spotsCard">
+      <div class="card-head"><h3>My spots</h3><button class="link" id="spotsRefresh">Refresh</button></div>
+      <label class="setting">
+        <span class="text"><span class="name"><span class="label">Add Bench spots to Kerosene</span></span>
+          <small class="help" id="spotsHelp">Install Kerosene on the Mods page to save spots.</small>
+        </span>
+        <input class="switch" type="checkbox" role="switch" id="benchSpotsOn" aria-describedby="spotsHelp">
+      </label>
+      <p class="muted small" id="spotsNote">No spots saved yet.</p>
+      <div id="spotsList"></div>
+    </div>
     <div class="card" id="sceneCard" hidden>
       <div class="card-head"><h3>Test scenes</h3></div>
       <p class="muted">Glass, leaves, chrome and lights in front of a fixed camera, to look at one graphics problem with the same picture every time.</p>

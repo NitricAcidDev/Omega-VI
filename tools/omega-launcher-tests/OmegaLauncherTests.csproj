@@ -37,6 +37,7 @@
     <Compile Include="../omega-launcher/RunnerSlots.cs" Link="RunnerSlots.cs" />
     <Compile Include="../omega-launcher/ModModes.cs" Link="ModModes.cs" />
     <Compile Include="../omega-launcher/TestScenes.cs" Link="TestScenes.cs" />
+    <Compile Include="../omega-launcher/BenchSpotFiles.cs" Link="BenchSpotFiles.cs" />
     <Compile Include="../omega-launcher/ProxyLoader.cs" Link="ProxyLoader.cs" />
     <Compile Include="../omega-launcher/DeveloperLauncher.cs" Link="DeveloperLauncher.cs" />
     <Compile Include="../omega-launcher/StorageTransfer.cs" Link="StorageTransfer.cs" />

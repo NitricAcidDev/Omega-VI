@@ -502,6 +502,11 @@ dialog.modal { padding: 0; border: 0; background: none; color: inherit; overflow
 .seg-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px); transition: width var(--slow) var(--ease); }
 .seg-bar.small { height: 5px; }
 .runs-card { padding-bottom: 6px; }
+#spotsList article { padding: 14px 0; overflow-wrap: anywhere; }
+#spotsList article + article { border-top: 1px solid rgb(var(--line-rgb) / .12); }
+#spotsList article:last-child { padding-bottom: 0; }
+#spotsList .row-actions { margin-top: 10px; }
+#spotsList .muted { margin-top: 4px; font-variant-numeric: tabular-nums; }
 .session-stats { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-bottom: 8px; }
 .session-stat { display: flex; flex-direction: column; }
 .session-stat strong { font-size: 22px; font-weight: 600; }

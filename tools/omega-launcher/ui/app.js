@@ -35,6 +35,7 @@ function handle(r) {
   if (r.confirm) confirmBox(r.confirm);
   if (r.show) show(r.show);
   if (r.qualityPresetsChanged) refreshQualityPresets().catch(error => toast(error.message));
+  if (r.spotsChanged) { refreshBenchSpots(); refreshBenchScenes(); }
   if (r.then) run(r.then);
   return r;
 }
@@ -518,7 +519,7 @@ function show(name) {
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
   if (name === "photos") refreshPhotos();
-  if (name === "benchmark") refreshBenchScenes();
+  if (name === "benchmark") { refreshBenchSpots(); refreshBenchScenes(); }
   if (name === "mods") refreshModState();
   if (name === "system" && !state.checks.list.length && !state.checks.checking) run("checks");
 }
@@ -537,6 +538,7 @@ function updateBackgroundMotion() {
 window.addEventListener("focus", () => {
   updateBackgroundMotion();
   if (page === "mods") refreshModState();
+  if (page === "benchmark") refreshBenchSpots();
 });
 window.addEventListener("blur", updateBackgroundMotion);
 document.addEventListener("visibilitychange", updateBackgroundMotion);
@@ -1625,12 +1627,65 @@ function buildBenchmark() {
   refreshBenchRows();
   $("#benchStart").onclick = () => run("benchmarkStart",
     { preset: benchValue("preset"), length: benchValue("length"), scene: chosenScene(), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+  $("#spotsRefresh").onclick = () => { refreshBenchSpots(); refreshBenchScenes(); };
+  $("#benchSpotsOn").onchange = async e => {
+    const control = e.target;
+    control.disabled = true;
+    await run("benchSpotsSet", { on: control.checked });
+    renderSpotControls(state.benchmark || {});
+  };
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
   $("#sceneStart").onclick = () => run("testScene", { id: $("#sceneSelect").value });
   $("#sceneSelect").onchange = () => showSceneAbout();
   $("#benchRemove").onclick = () => run("virageRemove");
   $("#benchSource").onclick = () => run("url", { url: "https://github.com/VIrage-bench/VIrage" });
+}
+function renderSpotControls(b) {
+  const control = $("#benchSpotsOn"), k = state.kerosene || {};
+  control.checked = !!b.spotsOn;
+  control.disabled = !b.canChange || (!k.installed && !b.spotsOn);
+  $("#spotsHelp").textContent = !k.installed ? "Install Kerosene on the Mods page to save spots."
+    : !k.on ? "Enable Kerosene in Story or Sandbox on the Mods page to save spots."
+    : "Aim the camera in game and press Ctrl+Shift+B. Use Addons → Bench spots in Kerosene to name a spot or choose weather.";
+  $("#spotsNote").textContent = !$("#spotsList").childElementCount ? "No spots saved yet."
+    : "To run a spot, pick it under Scene above. The camera holds for 12 seconds and then slides right for 20 seconds.";
+  $$("#spotsList .delete").forEach(button => { button.disabled = !b.canChange; });
+}
+async function refreshBenchSpots() {
+  try {
+    const spots = await call("benchSpotsList") || [];
+    $("#spotsList").replaceChildren(...spots.map(({ name, camera, hour, weather, canAdd }) => {
+      const spot = el("article"), actions = el("div", "row-actions");
+      const action = (label, style, click) => {
+        const button = el("button", style, label);
+        button.setAttribute("aria-label", label + ", " + name);
+        button.onclick = click;
+        actions.append(button);
+      };
+      action("Copy coordinates", "link", () => run("benchSpotCopy", { name }));
+      action("Open folder", "link", () => run("benchSpotFolder", { name }));
+      action("Rename", "link", () => {
+        const form = el("form", "row-actions"), input = el("input"), save = el("button", "btn", "Save name");
+        const cancel = el("button", "link", "Cancel");
+        input.value = name; input.maxLength = 48; input.setAttribute("aria-label", "New name for " + name);
+        cancel.type = "button"; cancel.onclick = () => { form.replaceWith(actions); };
+        form.onsubmit = e => { e.preventDefault(); run("benchSpotRename", { name, next: input.value }); };
+        form.append(input, save, cancel);
+        actions.replaceWith(form);
+        input.select();
+      });
+      if (canAdd) action("Add to repo", "link", () => run("benchSpotRepo", { name, replace: false }));
+      actions.append(el("span", "spacer"));
+      action("Delete", "link delete", () => confirmBox({ title: "Delete spot “" + name + "”?",
+        text: "This permanently deletes the track, A/B test and coordinates. Previous results are kept.",
+        yes: "Delete spot", danger: true, cmd: "benchSpotDelete", args: { name } }));
+      spot.append(el("strong", null, name), el("div", "muted small",
+        camera + "  ·  " + String(hour).padStart(2, "0") + ":00  ·  " + weather), actions);
+      return spot;
+    }));
+    renderSpotControls(state.benchmark || {});
+  } catch (error) { toast(error.message); }
 }
 let testScenes = [], sceneKey = "";
 function showSceneAbout() {
@@ -1653,6 +1708,7 @@ function renderTestScenes(t) {
 const BENCH_STATUS = { complete: "Complete", disturbed: "Disturbed", stopped: "Stopped", failed: "Failed" };
 let benchKey = "";
 function renderBenchmark(b) {
+  renderSpotControls(b);
   // A new install brings its own routes.
   const scenesFor = (b.installed ? b.version || "" : "none") + (b.pending ? " pending" : "");
   if (scenesFor !== benchScenesFor) { benchScenesFor = scenesFor; refreshBenchScenes(); }

@@ -16,6 +16,7 @@ BugReportTests.Run(Check);
 SaveBackupsTests.Run(Check);
 ProPresetTests.Run(Check);
 PicturePresetTests.Run(Check);
+BenchSpotsTests.Run(Check);
 
 Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
     "Stable detects a newer release even when the installed commit count is higher");

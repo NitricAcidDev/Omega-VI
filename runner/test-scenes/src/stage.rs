@@ -228,24 +228,15 @@ fn benchmark(scene: Scene) -> ! {
     }
 }
 
-/// Whether this build's camera angles are degrees: the one under which the game's own camera looks
-/// at the player. Entity angles are radians, so that is the answer when it cannot be told.
 fn camera_in_degrees(player: Entity) -> bool {
-    let mut lead = 0.0;
-    for _ in 0..60 {
-        let (at, angles) = game::gameplay_camera();
-        if angles.x.abs() > 1.6 || angles.z.abs() > 6.4 {
-            return true;
+    let mut units = game::CameraUnits::default();
+    while !units.ready() {
+        units.observe(player);
+        if !units.ready() {
+            wait(0);
         }
-        let target = game::position(player);
-        let to = [target.x - at.x, target.y - at.y, target.z + 0.4 - at.z];
-        let looks = |pitch: f32, yaw: f32| {
-            -yaw.sin() * pitch.cos() * to[0] + yaw.cos() * pitch.cos() * to[1] + pitch.sin() * to[2]
-        };
-        lead += looks(angles.x.to_radians(), angles.z.to_radians()) - looks(angles.x, angles.z);
-        wait(0);
     }
-    lead > 30.0
+    units.degrees()
 }
 
 struct Keys {

@@ -11,6 +11,23 @@ picture per shot, so you open only the pictures that settle the question.
 .\bench\Score-AbTest.ps1 -Folder <result folder>               # the table again, reading only
 ```
 
+## Your own spots
+
+Install Kerosene on the Mods page, then turn on **Benchmark → My spots → Add Bench spots to Kerosene**.
+In a mode with Kerosene enabled, aim the camera (free camera and noclip work) and press
+**Ctrl+Shift+B**. You can rebind it in Kerosene's hotkey settings. **Addons → Bench spots**
+also lets you name the next spot, choose sunny, overcast or fog, save and copy again.
+
+Saving copies the camera, angles, game hour, weather and player position to the clipboard.
+`%LOCALAPPDATA%\Omega\benchmarks\spots\<name>\` holds the same `spot.txt`, a VIrage track
+and an A/B test. In **My spots**, choose **Start benchmark** to fly the track with the
+settings selected above. It holds for 12 seconds and slides right for 20 seconds.
+An agent can compare raw reflections off and on with
+
+```powershell
+.\bench\Run-AbTest.ps1 "$env:LOCALAPPDATA\Omega\benchmarks\spots\<name>\<name>.json"
+```
+
 ## Rules
 
 - **Never while the owner plays.** The script refuses while `omega.exe`, `darner.exe`, `sixmoon.exe` or
@@ -125,6 +142,9 @@ position and height if a wall or roof is in the way. Both need a runner with `wa
 
 `water-night` and `trees-night` start at provisional places taken from VIrage's zones; move them once
 the map shows a better spot.
+
+On the launcher's My spots card a spot can be renamed. A launcher inside a checkout also has **Add to
+repo**, which copies its three files to `bench/custom/<id>/`, ready to commit.
 
 ## Custom scenes
 

@@ -70,6 +70,7 @@ internal sealed partial class Backend
             running = benchmarkStop is not null,
             stopping = benchmarkStop?.IsCancellationRequested == true,
             canChange = LaunchIdle && !RunnerIsRunning(),
+            spotsOn = BenchSpotsInstalled,
             canStart = installed && !incompatible && LaunchIdle && GamePath() is not null && PreviewRunnerExe() is not null,
             text = benchmarkMessage ?? (incompatible ? $"Update VIrage before starting. The presets require VIrage 1.x from {VirageRun.MinimumVersion} onwards." : ""),
             runs = benchmarkHistory ??= ReadBenchmarks(),

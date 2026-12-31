@@ -82,9 +82,12 @@ $launcherOutput = Join-Path $stage 'launcher-build'
 $bundleStage = Join-Path $stage 'bundle'
 [void][IO.Directory]::CreateDirectory($bundleStage)
 try {
-    $nativeKeys = @()
-    if (!$PublishedRunner) { $nativeKeys = @('-NativeKeysDll', (Join-Path $slot 'native-binds\omega_input.dll')) }
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\omega-launcher\build.ps1') -OutputDirectory $launcherOutput -SelfContained @nativeKeys
+    $plugins = @()
+    if (!$PublishedRunner) {
+        $plugins = @('-NativeKeysDll', (Join-Path $slot 'native-binds\omega_input.dll'),
+            '-BenchSpotsDll', (Join-Path $slot 'bench-spots\omega_spots.asi'))
+    }
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\omega-launcher\build.ps1') -OutputDirectory $launcherOutput -SelfContained @plugins
     if ($LASTEXITCODE) { throw 'The release launcher did not build.' }
     $launcherVersion = ((Get-Item -LiteralPath (Join-Path $launcherOutput 'Omega Launcher.exe')).VersionInfo.ProductVersion -split '\+')[0]
     if (!$PublishedRunner) {

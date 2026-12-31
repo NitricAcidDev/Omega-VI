@@ -13,7 +13,7 @@ internal sealed partial class Backend
     /// The mods folder holds the mods with their own cards and any the player put beside them,
     /// which load with or without Load custom mods.
     private static ModModes.Place LooseMods => new("mods", KeroseneMods, ModLibraries,
-        ["Kerosene.asi", "Multi.asi", "ViceHook.dll", "Achievements.dll"]);
+        ["Kerosene.asi", "Multi.asi", "ViceHook.dll", "Achievements.dll", BenchSpots.Plugin]);
 
     private static ModModes.Place CustomMods => new("custom", CustomModsFolder, ModLibraries, []);
 

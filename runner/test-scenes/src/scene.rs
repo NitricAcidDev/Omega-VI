@@ -131,6 +131,10 @@ impl Scene {
                         scene.camera = three(value)?;
                         placed = true;
                     }
+                    // A saved spot records the player for reference only.
+                    "player" => {
+                        three(value)?;
+                    }
                     "yaw" => scene.yaw = number(value)?,
                     "pitch" => scene.pitch = number(value)?,
                     "hour" => {
@@ -256,7 +260,8 @@ mod tests {
 
     #[test]
     fn the_scenes_that_ship_are_right() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scenes");
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file!());
+        let folder = source.parent().unwrap().join("../scenes");
         let mut seen = 0;
         for file in std::fs::read_dir(folder).unwrap() {
             let file = file.unwrap().path();

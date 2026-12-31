@@ -37,6 +37,11 @@ jobs:
         run: |
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
+      - name: Bench spots
+        working-directory: runner/bench-spots
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
   # Compile and link both workspaces on pull requests too. Each has its own
   # target directory because they contain different crates with the same names.

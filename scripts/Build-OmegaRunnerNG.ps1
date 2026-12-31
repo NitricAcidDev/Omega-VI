@@ -96,17 +96,21 @@ function Build-NativeKeys {
     } finally { Pop-Location }
     return Join-Path $bindsTarget "$($manifest.build.target)\release\omega_input.dll"
 }
-# The graphics test scenes (runner\test-scenes): a small workspace of its own, a plugin for ViceHook.
-function Build-TestScenes {
-    $scenesTarget = Join-Path $build 'test-scenes'
-    Push-Location -LiteralPath (Join-Path $project 'runner\test-scenes')
+# The two plugins each have a small workspace of their own.
+function Build-RunnerPlugin([string]$Workspace, [string]$Dll) {
+    $pluginTarget = Join-Path $build $Workspace
+    Push-Location -LiteralPath (Join-Path $project "runner\$Workspace")
     try {
         Assert-Idle
-        Invoke-Checked cargo @('build', '--release', '--locked', '--target', $manifest.build.target, '--target-dir', $scenesTarget, '--jobs', "$Jobs") | Out-Host
+        Invoke-Checked cargo @('build', '--release', '--locked', '--target', $manifest.build.target, '--target-dir', $pluginTarget, '--jobs', "$Jobs") | Out-Host
     } finally { Pop-Location }
-    return Join-Path $scenesTarget "$($manifest.build.target)\release\omega_scenes.dll"
+    return Join-Path $pluginTarget "$($manifest.build.target)\release\$Dll"
 }
 function Get-TestScenesId { return Get-RunnerTreeHash $project 'runner/test-scenes' ([pscustomobject]@{ generate = @() }) }
+function Get-BenchSpotsId {
+    # Bench spots also compiles the scene plugin's native bindings and camera calibration.
+    return (Get-RunnerTreeHash $project 'runner/bench-spots' ([pscustomobject]@{ generate = @() })) + '-' + (Get-TestScenesId)
+}
 function Get-NativeKeysId { return Get-RunnerTreeHash $project 'runner/native-input' ([pscustomobject]@{ generate = @() }) }
 
 $lease = [IO.File]::Open((Join-Path $build 'build.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -118,13 +122,14 @@ try {
     if ($releaseVersion -cnotmatch '\A[0-9]{1,4}(\.[0-9]{1,4}){2}\z') {
         throw 'Omega VersionPrefix must have three numeric parts.'
     }
-    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $project 'runner\native-input'), (Join-Path $project 'runner\test-scenes') -File -Recurse |
+    $inputs += @(Get-ChildItem -LiteralPath (Join-Path $project 'runner\native-input'), (Join-Path $project 'runner\test-scenes'), (Join-Path $project 'runner\bench-spots') -File -Recurse |
         Where-Object { $_.FullName -notmatch '\\target\\' } | Sort-Object FullName | ForEach-Object FullName)
     $signature = $hash + ((Get-FileHash -LiteralPath $inputs).Hash -join '') + ':' + $releaseVersion
     if ($CompileOnly -ceq 'NativeKeys') {
         $id = Get-NativeKeysId
         Save-RunnerPrebuilt $prebuilt (Build-NativeKeys) $id
-        Save-RunnerPrebuilt $prebuilt (Build-TestScenes) (Get-TestScenesId)
+        Save-RunnerPrebuilt $prebuilt (Build-RunnerPlugin 'test-scenes' 'omega_scenes.dll') (Get-TestScenesId)
+        Save-RunnerPrebuilt $prebuilt (Build-RunnerPlugin 'bench-spots' 'omega_spots.dll') (Get-BenchSpotsId)
         Write-Host "Native keys compiled ($id)"
         return
     }
@@ -251,10 +256,14 @@ END
     Copy-Item -LiteralPath $nativeKeys -Destination (Join-Path $slot 'native-binds')
     Copy-Item -LiteralPath (Join-Path $project 'runner\native-input\LICENSE') -Destination (Join-Path $slot 'native-binds')
     $testScenes = if ($UsePrebuilt) { Get-RunnerPrebuilt $prebuilt 'omega_scenes.dll' (Get-TestScenesId) }
-    if (!$testScenes) { $testScenes = Build-TestScenes }
+    if (!$testScenes) { $testScenes = Build-RunnerPlugin 'test-scenes' 'omega_scenes.dll' }
     $null = New-Item -ItemType Directory -Path (Join-Path $slot 'test-scenes')
     Copy-Item -LiteralPath $testScenes -Destination (Join-Path $slot 'test-scenes\omega_scenes.asi')
     Copy-Item -LiteralPath (Join-Path $project 'runner\test-scenes\scenes') -Destination (Join-Path $slot 'test-scenes') -Recurse
+    $benchSpots = if ($UsePrebuilt) { Get-RunnerPrebuilt $prebuilt 'omega_spots.dll' (Get-BenchSpotsId) }
+    if (!$benchSpots) { $benchSpots = Build-RunnerPlugin 'bench-spots' 'omega_spots.dll' }
+    $null = New-Item -ItemType Directory -Path (Join-Path $slot 'bench-spots')
+    Copy-Item -LiteralPath $benchSpots -Destination (Join-Path $slot 'bench-spots\omega_spots.asi')
     $catalog = @(Invoke-Checked (Join-Path $slot $binary) @('graphics-catalog'))
     if ($catalog.Count -lt $manifest.build.minimumGraphicsRows -or
         @($catalog | Where-Object { $_.Split([char]9).Count -lt 8 }).Count -or

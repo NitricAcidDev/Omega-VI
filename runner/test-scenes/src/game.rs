@@ -12,7 +12,7 @@ fn vector(v: Vector3) -> [u64; 2] {
     [float(v.x) | float(v.y) << 32, float(v.z)]
 }
 
-fn to_vector(cells: [u64; 2]) -> Vector3 {
+pub(crate) fn to_vector(cells: [u64; 2]) -> Vector3 {
     Vector3 {
         x: f32::from_bits(cells[0] as u32),
         y: f32::from_bits((cells[0] >> 32) as u32),
@@ -115,6 +115,40 @@ pub fn camera_position() -> Vector3 {
 
 pub fn gameplay_camera() -> (Vector3, Vector3) {
     (to_vector(native(0xF467_A691_A6AC_DFDF, &[])), to_vector(native(0xA7D6_A859_FDAD_2D4A, &[2])))
+}
+
+/// Sample once per frame. Which unit makes the gameplay camera look at the player?
+/// Entity angles are radians, so prefer those when the evidence is inconclusive.
+#[derive(Default)]
+pub struct CameraUnits {
+    frames: u32,
+    lead: f32,
+    obvious: bool,
+}
+
+impl CameraUnits {
+    pub fn ready(&self) -> bool {
+        self.obvious || self.frames == 60
+    }
+
+    pub fn observe(&mut self, player: Entity) {
+        let (at, angles) = gameplay_camera();
+        if angles.x.abs() > 1.6 || angles.z.abs() > 6.4 {
+            self.obvious = true;
+            return;
+        }
+        let target = position(player);
+        let to = [target.x - at.x, target.y - at.y, target.z + 0.4 - at.z];
+        let looks = |pitch: f32, yaw: f32| {
+            -yaw.sin() * pitch.cos() * to[0] + yaw.cos() * pitch.cos() * to[1] + pitch.sin() * to[2]
+        };
+        self.lead += looks(angles.x.to_radians(), angles.z.to_radians()) - looks(angles.x, angles.z);
+        self.frames += 1;
+    }
+
+    pub fn degrees(&self) -> bool {
+        self.obvious || self.lead > 30.0
+    }
 }
 
 pub struct Camera {
