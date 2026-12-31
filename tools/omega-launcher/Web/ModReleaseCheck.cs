@@ -36,9 +36,39 @@ internal sealed record ModSource(string Repository, string Version)
     };
 }
 
-internal sealed record ModReleaseCheck(string? Tag, string? ETag = null, bool Restricted = false)
+internal sealed record ModReleaseCheck(string? Tag, string? ETag = null, bool Restricted = false,
+    DateTimeOffset? Checked = null)
 {
     internal const string Legal = "Unavailable for legal reasons (HTTP 451).";
+
+    /// How long an answer counts before the timer asks again. GitHub allows 60 API requests an hour
+    /// for a whole connection, and the launcher checks several projects.
+    internal static readonly TimeSpan Fresh = TimeSpan.FromHours(6);
+
+    internal bool IsFresh(DateTimeOffset now) => Checked is { } at && at <= now && now - at < Fresh;
+
+    /// The answers of earlier sessions, so opening the launcher again costs no requests.
+    internal static Dictionary<string, ModReleaseCheck> Load(string file)
+    {
+        try
+        {
+            if (File.Exists(file) &&
+                JsonSerializer.Deserialize<Dictionary<string, ModReleaseCheck?>>(File.ReadAllText(file)) is { } saved)
+                return saved.Where(item => item.Value is not null).ToDictionary(item => item.Key, item => item.Value!);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        return [];
+    }
+
+    internal static void Save(string file, IReadOnlyDictionary<string, ModReleaseCheck> checks)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+            File.WriteAllText(file, JsonSerializer.Serialize(checks));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     // A legal restriction supersedes a cached result and stops fallback requests.
     // Keep that restriction through transient failures until a successful response.
@@ -54,21 +84,22 @@ internal sealed record ModReleaseCheck(string? Tag, string? ETag = null, bool Re
             if (cached is { ETag: not null, Tag: not null })
                 request.Headers.TryAddWithoutValidation("If-None-Match", cached.ETag);
             using var response = await client.SendAsync(request);
-            if ((int)response.StatusCode == 451) return new(null, Restricted: true);
-            if (response.StatusCode == HttpStatusCode.NotModified && cached?.Tag is not null) return cached;
+            if ((int)response.StatusCode == 451) return new(null, Restricted: true, Checked: DateTimeOffset.UtcNow);
+            if (response.StatusCode == HttpStatusCode.NotModified && cached?.Tag is not null)
+                return cached with { Checked = DateTimeOffset.UtcNow };
             if (response.IsSuccessStatusCode)
             {
                 string body = await response.Content.ReadAsStringAsync();
                 string? tag = managedId is null ? StableTag(body) :
                     ModReleases.FromReleaseList(body, ModReleases.TagPattern(managedId), ModReleases.AllowsPrerelease(managedId));
-                if (tag is not null) return new(tag, response.Headers.ETag?.ToString());
+                if (tag is not null) return new(tag, response.Headers.ETag?.ToString(), Checked: DateTimeOffset.UtcNow);
             }
             if (managedId is null) return new(null);
             using var feed = await client.GetAsync($"https://github.com/{repo}/releases.atom");
-            if ((int)feed.StatusCode == 451) return new(null, Restricted: true);
+            if ((int)feed.StatusCode == 451) return new(null, Restricted: true, Checked: DateTimeOffset.UtcNow);
             if (feed.IsSuccessStatusCode &&
                 ModReleases.FromAtomFeed(await feed.Content.ReadAsStringAsync(), ModReleases.TagPattern(managedId)) is { } fromFeed)
-                return new(fromFeed);
+                return new(fromFeed, Checked: DateTimeOffset.UtcNow);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or RegexMatchTimeoutException)
         {

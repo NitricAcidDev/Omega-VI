@@ -717,8 +717,24 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         bench.Environment["OMEGA_SUN_SHADOWS"] == "0" && bench.Environment["OMEGA_LIVE_SWITCHES"] == "0" &&
         bench.Environment["OMEGA_PLAY_TEST"] == "0", "nothing raises Series S shadows or switches during the run");
     string install = ModScripts.Read(typeof(VirageRun).Assembly, "Install-VIrage.ps1") ?? "";
-    Check(install.Contains("releases/latest") && install.Contains($"$minimumVersion = '{VirageRun.MinimumVersion}'") &&
-        install.Contains("digest") && !install.Contains("$sha256 = '"), "VIrage is the newest release, checked against GitHub's digest");
+    Check(install.Contains("$releases/latest") && install.Contains($"$minimumVersion = '{VirageRun.MinimumVersion}'") &&
+        install.Contains("SHA256SUMS") && !install.Contains("api.github.com") && !install.Contains("$sha256 = '"),
+        "VIrage is the newest release, found without the rate-limited API and checked against its SHA256SUMS");
+    string known = Path.Combine(Directory.CreateTempSubdirectory("omega-latest-").FullName, "latest.txt");
+    try
+    {
+        var now = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+        File.WriteAllText(known, "v1.1.2 " + now.ToString("O"));
+        using var nobody = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMilliseconds(1) };
+        Check(VirageRun.LatestAsync(nobody, known, now.AddHours(1)).Result == "v1.1.2", "a recent answer is not asked again");
+        Check(VirageRun.LatestAsync(nobody, known, now.AddDays(1)).Result == "v1.1.2", "a failed look keeps the last answer");
+        var checks = new Dictionary<string, ModReleaseCheck> { ["kerosene"] = new("v1", "e", Checked: now) };
+        ModReleaseCheck.Save(known, checks);
+        var loaded = ModReleaseCheck.Load(known)["kerosene"];
+        Check(loaded == checks["kerosene"] && loaded.IsFresh(now.AddHours(5)) && !loaded.IsFresh(now.AddHours(7)),
+            "mod release answers are kept for a few hours, across launcher starts");
+    }
+    finally { Directory.Delete(Path.GetDirectoryName(known)!, recursive: true); }
     Check(VirageRun.Supported("1.1.2") && VirageRun.Supported("1.4.0") && !VirageRun.Supported("1.1.1") &&
         !VirageRun.Supported("2.0.0") && !VirageRun.Supported(null), "VIrage 1.x from 1.1.2 runs");
 

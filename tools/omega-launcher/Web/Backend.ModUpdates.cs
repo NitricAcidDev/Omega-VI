@@ -26,7 +26,9 @@ internal sealed partial class Backend
         ["vise"] = "letilav0/VISE",
     };
     private Dictionary<string, string?> upstreamModTags = new();
-    private readonly Dictionary<string, ModReleaseCheck> modReleaseCache = new();
+    private static string ModReleaseFile => Path.Combine(StateDir, "release-checks.json");
+    private Dictionary<string, ModReleaseCheck>? modReleaseChecks;
+    private Dictionary<string, ModReleaseCheck> modReleaseCache => modReleaseChecks ??= ModReleaseCheck.Load(ModReleaseFile);
     private ModUpdate[]? modUpdates;
     private bool checkingModUpdates;
     private bool updatingMods;
@@ -46,7 +48,7 @@ internal sealed partial class Backend
             launchPending || ModInstallerBusy || RunnerIsRunning()) return;
         try
         {
-            await CheckModUpdates();
+            await CheckModUpdates(automatic: true);
             if (modUpdates?.Any(mod => mod.Available) == true && !launchPending && !RunnerIsRunning())
                 await ApplyModUpdates(null, automatic: true);
         }
@@ -125,7 +127,8 @@ internal sealed partial class Backend
         return [.. updates];
     }
 
-    private async Task<object> CheckModUpdates()
+    /// The timer keeps an answer for a few hours; the Check for updates button always asks.
+    private async Task<object> CheckModUpdates(bool automatic = false)
     {
         if (checkingModUpdates || updatingMods) return new { toast = "A mod check or update is already running." };
         ModPin[] pins = ModPins();
@@ -135,9 +138,13 @@ internal sealed partial class Backend
         try
         {
             var tags = await Task.WhenAll(pins.Where(pin => ModReleaseRepos.ContainsKey(pin.Id))
-                .Select(async pin => (pin.Id, Result: await ModReleaseCheck.Read(ModReleaseClient,
-                    ModReleaseRepos[pin.Id], pin.Id, modReleaseCache.GetValueOrDefault(pin.Id)))));
+                .Select(async pin => (pin.Id, Result:
+                    automatic && modReleaseCache.GetValueOrDefault(pin.Id) is { } known && known.IsFresh(DateTimeOffset.UtcNow)
+                        ? known
+                        : await ModReleaseCheck.Read(ModReleaseClient,
+                            ModReleaseRepos[pin.Id], pin.Id, modReleaseCache.GetValueOrDefault(pin.Id)))));
             foreach (var item in tags) modReleaseCache[item.Id] = item.Result;
+            ModReleaseCheck.Save(ModReleaseFile, modReleaseCache);
             upstreamModTags = tags.ToDictionary(item => item.Id, item => item.Result.Tag);
             modUpdates = ReadModUpdates(ModPins());
             return new { toast = modUpdates.Any(update => update.Available)

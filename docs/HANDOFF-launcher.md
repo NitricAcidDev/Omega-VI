@@ -70,9 +70,12 @@ carries the junction to another drive and leaves the runner where it is.
 [VIrage](https://github.com/VIrage-bench/VIrage) (GPL-3.0-or-later) flies a fixed
 route in the game and measures it. `scripts/Install-VIrage.ps1` installs the
 newest stable release's headless package into `mod-data\virage\package`, checked
-against the SHA-256 GitHub publishes for it. It takes 1.x from 1.1.2
+against the release's `SHA256SUMS`. Neither it nor the launcher's lookup uses
+GitHub's API, which allows 60 requests an hour for a whole connection. It takes 1.x from 1.1.2
 (`VirageRun.MinimumVersion`) and keeps the installed one if a release does not fit.
-The page offers **Update VIrage** when a newer tag exists. Each result shows the
+The Benchmark page offers **Update VIrage** when a newer tag exists (asked when
+the page opens, kept six hours). The timer's mod checks are kept six hours too,
+and Omega's own update check reads release pages and asks the API once per release. Each result shows the
 VIrage version, preset and resolution it recorded, because versions differ.
 
 `Web/Backend.Benchmark.cs` prepares the normal single player start and

@@ -258,8 +258,15 @@ internal sealed partial class Backend
         return request;
     }
 
+    /// The last release asked about, so the five-minute check costs no API requests until a new one.
+    private static (string? Tag, string? Commit) knownStable;
+    private static (string Tag, string Commit)? knownReleaseCommit;
+
     private static async Task<(string? Tag, string? Commit)> LatestStableReleaseAsync()
     {
+        string? newest = await StandaloneRelease.LatestStableTagOnWebAsync(UpdateClient, CancellationToken.None);
+        if (newest is null) return (null, null);
+        if (newest == knownStable.Tag) return knownStable;
         using var request = UpdateRequest("/releases/latest");
         using var response = await UpdateClient.SendAsync(request);
         if (response.StatusCode == HttpStatusCode.NotFound) return (null, null);
@@ -270,17 +277,20 @@ internal sealed partial class Backend
         var release = result.RootElement;
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean())
             return (null, null);
-        return (release.GetProperty("tag_name").GetString(), release.GetProperty("target_commitish").GetString());
+        return knownStable = (release.GetProperty("tag_name").GetString(), release.GetProperty("target_commitish").GetString());
     }
 
     /// The commit a release tag points at, for a release that names a branch instead.
     private static async Task<string?> ReleaseCommitAsync(string tag)
     {
+        if (knownReleaseCommit is { } known && known.Tag == tag) return known.Commit;
         using var request = UpdateRequest("/commits/" + Uri.EscapeDataString(tag));
         using var response = await UpdateClient.SendAsync(request);
         if (!response.IsSuccessStatusCode) return null;
         using var result = JsonDocument.Parse(await response.Content.ReadAsStreamAsync());
-        return result.RootElement.GetProperty("sha").GetString();
+        string? sha = result.RootElement.GetProperty("sha").GetString();
+        if (sha is not null) knownReleaseCommit = (tag, sha);
+        return sha;
     }
 
     private static Task<string> LatestMainCommitAsync() =>
