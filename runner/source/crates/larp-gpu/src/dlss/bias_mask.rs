@@ -54,6 +54,17 @@ fn policy() -> Policy {
     *MODE.get_or_init(|| Policy::parse(&std::env::var("LARP_DLSS_BIAS_MASK").unwrap_or_default()))
 }
 
+/// Live switch `rr_light_lines` (F1 > Advanced "Test: rr_light_lines", `OMEGA_RR_LIGHT_LINES`):
+/// with raw reflections, Ray Reconstruction gets a mask of thin bright lines only (`line_bias` in
+/// `rr/convert.rs`), so lit tubes and neon strips are not broken into dashes. Lone specks stay
+/// out of it. Off by default until compared in the game.
+static LIGHT_LINES: crate::playtest::Trial =
+    crate::playtest::Trial::by_hand("rr_light_lines", "OMEGA_RR_LIGHT_LINES", false);
+
+pub(crate) fn light_lines() -> bool {
+    policy() == Policy::Auto && LIGHT_LINES.on()
+}
+
 pub(super) fn use_title() -> bool {
     policy().title_allowed()
 }
@@ -78,7 +89,11 @@ pub(super) fn for_dispatch(
     static SEEN: AtomicU32 = AtomicU32::new(0);
     let mode = policy();
     let raw = crate::rrraw::state::boot_mode();
-    let source = mode.select(rr, title.is_some(), fallback.is_some(), raw);
+    let mut source = mode.select(rr, title.is_some(), fallback.is_some(), raw);
+    // With raw reflections the generated texture is the line mask when that is on.
+    if source == Source::None && rr && raw && fallback.is_some() && light_lines() {
+        source = Source::Luminance;
+    }
     // At most one record per distinct path and source, even when RR toggles.
     let bit = 1 << (source as u32 + 3 * u32::from(rr));
     if SEEN.load(Relaxed) & bit == 0 && SEEN.fetch_or(bit, Relaxed) & bit == 0 {
