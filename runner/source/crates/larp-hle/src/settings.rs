@@ -77,10 +77,12 @@ fn medium_sun_shadows() -> bool {
 /// Omega: PS5 Pro mode, like the console, writes `rt_directional_shadows = low`, and a file that
 /// names Low is not given [`medium_sun_shadows`]. At Low the sun's ray-traced shadows take fewer
 /// rays and leave out the leaf shapes, so their edges grain and flicker as the camera or the leaves
-/// move, and trees' shadows show gaps. This traces Low at Medium; F1 still shows the file's Low.
-/// Live switch `sun_shadows_medium` (F1 > Advanced), `OMEGA_SUN_LOW_UP=0` keeps Low.
+/// move, and trees' shadows show gaps. On, this traces Low at Medium; F1 still shows the file's Low.
+/// Off by default since 31 December: Low is the console's level and has to look right as it is, and
+/// Medium cost 9 % of the frame rate and was no steadier while moving.
+/// Live switch `sun_shadows_medium` (F1 > Advanced), `OMEGA_SUN_LOW_UP=1` turns it on.
 static SUN_LOW_UP: larp_gpu::playtest::Trial =
-    larp_gpu::playtest::Trial::by_hand("sun_shadows_medium", "OMEGA_SUN_LOW_UP", true);
+    larp_gpu::playtest::Trial::by_hand("sun_shadows_medium", "OMEGA_SUN_LOW_UP", false);
 
 /// The ray-traced sun shadows' level this run gives the title for `value`.
 fn sun_low_up(key: &str, fixed: bool, value: f64) -> f64 {
@@ -2308,11 +2310,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sun_shadows_at_low_are_traced_at_medium_unless_a_variable_fixes_them() {
+    fn sun_shadows_stay_at_the_files_low_unless_turned_up() {
         if std::env::var_os("OMEGA_SUN_LOW_UP").is_some() {
             return;
         }
-        assert_eq!(sun_low_up("rt_directional_shadows", false, 0.0), 1.0);
+        assert_eq!(sun_low_up("rt_directional_shadows", false, 0.0), 0.0);
         assert_eq!(sun_low_up("rt_directional_shadows", true, 0.0), 0.0);
         assert_eq!(sun_low_up("rt_directional_shadows", false, 2.0), 2.0);
         assert_eq!(sun_low_up("rt_local_shadows", false, 0.0), 0.0);
