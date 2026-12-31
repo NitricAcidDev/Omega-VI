@@ -1,0 +1,7 @@
+name = starfish-balcony
+camera = 490, 269, 9
+yaw = 165
+pitch = -12
+hour = 22
+weather = am_clear
+player = 490, 269, 9

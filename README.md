@@ -35,7 +35,7 @@ If you've tried Omega VI, help others discover it by selecting **Endorse** on ou
 - **Mods**, each with its own on/off switch: Kerosene, Meritline achievements and DLSS neural
   rendering, plus the multiplayer options VI-MP and ReVIvedMP.
 - **Benchmark**: fixed routes through the city, flown and measured by
-  [VIrage](https://github.com/VIrage-bench/VIrage) with your settings or PortWatch’s Series X and S presets, with a result history.
+  [VIrage](https://github.com/VIrage-bench/VIrage) on the newest release, with your settings or PortWatch’s Series X and S presets, a scene list that takes your own scenes, and a result history.
 - **Discord Rich Presence** (on by default, switch in the launcher or F1): it shows Story,
   Sandbox or the multiplayer option, and for VI-MP and ReVIved the server and player count, with no
   paths, accounts or addresses.

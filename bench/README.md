@@ -126,6 +126,11 @@ position and height if a wall or roof is in the way. Both need a runner with `wa
 `water-night` and `trees-night` start at provisional places taken from VIrage's zones; move them once
 the map shows a better spot.
 
+## Custom scenes
+
+The Benchmark page's **Scene** list ends with the folders of [`custom`](custom/README.md), shipped with
+the launcher, and the spots saved on this PC.
+
 ## Test scenes
 
 A test with `"scene": "glass"` puts that scene's props in front of the camera: a plugin for ViceHook

@@ -518,6 +518,7 @@ function show(name) {
   $$(".tab").forEach(t => t.classList.toggle("active", t.dataset.page === name));
   moveIndicator();
   if (name === "photos") refreshPhotos();
+  if (name === "benchmark") refreshBenchScenes();
   if (name === "mods") refreshModState();
   if (name === "system" && !state.checks.list.length && !state.checks.checking) run("checks");
 }
@@ -1558,46 +1559,72 @@ function renderWarmup(w, sh) {
 }
 
 // ---- Benchmark (Web/Backend.Benchmark.cs) ----
-const BENCH_DEFAULTS = { preset: "current", length: "short", route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const BENCH_DEFAULTS = { preset: "current", length: "short", scene: "city", portScene: "portwatch", repeats: "3", warmUp: "1", uncapped: "1" };
 const benchRows = [];
 // "portwatch" was the Series X preset's name before there were two.
 const benchValue = key => {
   const v = localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
-  return v === "portwatch" ? "portwatch-x" : v;
+  return key === "preset" && v === "portwatch" ? "portwatch-x" : v;
 };
-// PortWatch fixes the route, the runs and the limits, so only its length is asked.
-const BENCH_PORTWATCH_ROWS = ["length"], BENCH_CURRENT_ROWS = ["route", "repeats", "warmUp", "uncapped"];
+// How long one run of a built-in route takes, without loading.
+const BENCH_TIMES = { city: "1 minute", street: "1 minute", night: "1 minute", fast: "6 minutes", reference: "25 minutes" };
+// The routes the backend lists: built in, the installed VIrage's others, then custom scenes.
+let benchScenes = [["city", "City flight"]];
+let benchScenesFor = null;
+const onPortWatch = () => benchValue("preset") !== "current";
+// Each kind of settings remembers its own scene, so choosing a preset still starts at PortWatch's run.
+const sceneStore = () => onPortWatch() ? "portScene" : "scene";
+const sceneChoices = () => benchScenes.filter(([id]) => onPortWatch() || id !== "portwatch");
+const chosenScene = () => {
+  const list = sceneChoices(), v = benchValue(sceneStore());
+  return list.some(([id]) => id === v) ? v : BENCH_DEFAULTS[sceneStore()];
+};
 function showBenchRows() {
-  const portWatch = benchValue("preset") !== "current";
+  const portWatchRun = onPortWatch() && chosenScene() === "portwatch";
   benchRows.forEach(r => {
     const key = r.dataset.key.slice("bench_".length);
-    if (BENCH_PORTWATCH_ROWS.includes(key)) r.hidden = !portWatch;
-    if (BENCH_CURRENT_ROWS.includes(key)) r.hidden = portWatch;
+    if (key === "length") r.hidden = !portWatchRun;
+    if (key === "repeats" || key === "warmUp") r.hidden = portWatchRun;
+    if (key === "uncapped") r.hidden = onPortWatch();
   });
+}
+const refreshBenchRows = () => { benchRows.forEach(r => r.refresh()); showBenchRows(); };
+async function refreshBenchScenes() {
+  try {
+    const scenes = await call("benchmarkScenes");
+    if (!scenes) return;
+    benchScenes = scenes.map(({ id, name }) => [id, BENCH_TIMES[id] ? name + " (" + BENCH_TIMES[id] + ")" : name]);
+    refreshBenchRows();
+  } catch (error) { toast(error.message); }
 }
 function buildBenchmark() {
   const option = (key, label, type, choices, help) => {
     const item = { local: true, key: "bench_" + key, label, type, choices, help, def: BENCH_DEFAULTS[key], get: () => benchValue(key),
-      onChange(v) { localStorage.setItem("bench." + key, v); benchRows.forEach(r => r.refresh()); showBenchRows(); } };
+      onChange(v) { localStorage.setItem("bench." + key, v); refreshBenchRows(); } };
     const r = row(item, false);
     benchRows.push(r);
     return r;
   };
+  const scene = { local: true, virtual: true, key: "bench_scene", label: "Scene", type: "choice", noDefault: true,
+    get choices() { return sceneChoices(); },
+    help: "Where the camera flies. With a PortWatch preset, only PortWatch run counts for PortWatch; other scenes use its graphics settings. (Custom) scenes are your saved spots and the ones shipped with Omega.",
+    get: chosenScene,
+    onChange(v) { localStorage.setItem("bench." + sceneStore(), v); refreshBenchRows(); } };
+  const sceneRow = row(scene, false);
+  benchRows.push(sceneRow);
   $("#benchOptions").replaceChildren(
     option("preset", "Settings", "choice", [["current", "Current settings"], ["portwatch-x", "PortWatch Series X (4K)"],
       ["portwatch-s", "PortWatch Series S (1080p)"]],
-      "PortWatch: the console's own defaults, ray tracing on, upscaled on Quality (1440p to 4K, or 720p to 1080p), ray-traced shadows Ultra on Series X and Low on Series S, and raw reflections on NVIDIA cards. Your own settings are not changed."),
-    option("length", "Length", "choice", [["short", "Short (about 5 minutes)"], ["full", "Full (about 25 minutes)"]],
-      "Short closes the game after the downtown pass, which is all PortWatch then counts. Full flies all seven passes."),
-    option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
-      ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
-      "The time is for one run, without loading. The full reference covers six places, day and night."),
+      "PortWatch: the console's own defaults, ray tracing on, upscaled on Quality (1440p to 4K, or 720p to 1080p), ray-traced shadows Low, and raw reflections on NVIDIA cards. Your own settings are not changed."),
+    sceneRow,
+    option("length", "Length", "choice", [["short", "Short (about 4 minutes)"], ["full", "Full (about 25 minutes)"]],
+      "Short flies the downtown pass alone, which has its own boards on PortWatch. Full flies all seven passes."),
     option("repeats", "Measured runs", "choice", [["1", "1"], ["3", "3"], ["5", "5"]], "More runs give a steadier average."),
     option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
     option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
-  showBenchRows();
+  refreshBenchRows();
   $("#benchStart").onclick = () => run("benchmarkStart",
-    { preset: benchValue("preset"), length: benchValue("length"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+    { preset: benchValue("preset"), length: benchValue("length"), scene: chosenScene(), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
   $("#sceneStart").onclick = () => run("testScene", { id: $("#sceneSelect").value });
@@ -1626,6 +1653,9 @@ function renderTestScenes(t) {
 const BENCH_STATUS = { complete: "Complete", disturbed: "Disturbed", stopped: "Stopped", failed: "Failed" };
 let benchKey = "";
 function renderBenchmark(b) {
+  // A new install brings its own routes.
+  const scenesFor = (b.installed ? b.version || "" : "none") + (b.pending ? " pending" : "");
+  if (scenesFor !== benchScenesFor) { benchScenesFor = scenesFor; refreshBenchScenes(); }
   $("#benchChip").textContent = b.installed ? "VIrage " + (b.version || "installed") : "Not installed";
   $("#benchChip").classList.toggle("good", !!b.installed);
   $("#benchText").hidden = !b.text;
@@ -1649,8 +1679,10 @@ function renderBenchmark(b) {
   $("#benchRuns").replaceChildren(...runs.map(r => {
     const tr = el("tr");
     const measured = r.passes.length > 0;
-    const route = el("td", null, r.portWatch ? r.route + " · PortWatch " + r.console + (r.shortRun ? ", short" : "") : r.route);
-    route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
+    const route = el("td", null, r.portWatch && r.shortRun ? r.route + ", short" : r.route);
+    // What the run itself recorded; a dash where it did not.
+    route.append(el("div", "muted small", [r.preset || "–", r.resolution || "–", r.virage ? "VIrage " + r.virage : "–"].join(" · ")));
+    route.title = [r.console, r.runner, r.virage ? "VIrage " + r.virage : "VIrage version unknown", r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
     const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
     if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");
     const result = el("td", null, BENCH_STATUS[r.status] || r.status);
