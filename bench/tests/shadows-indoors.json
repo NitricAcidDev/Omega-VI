@@ -1,0 +1,54 @@
+{
+  "name": "shadows-indoors",
+  "about": "Sun shadows indoors by day: VIrage's walk through a house, whose first half is at noon. Do they flicker at Low, and does tracing every pixel in rooms stop it? The camera moves all the time, so compare the variants with each other only.",
+  "track": "virage:tracks/zones/jason-house.toml",
+  "routeSeconds": 46,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off",
+    "raw_reflections": "on",
+    "rt_directional_shadows": "low"
+  },
+  "variants": [
+    {
+      "name": "low",
+      "env": {
+        "OMEGA_SUN_LOW_UP": "0",
+        "OMEGA_SUN_ROOMS": "0"
+      }
+    },
+    {
+      "name": "rooms-whole",
+      "env": {
+        "OMEGA_SUN_LOW_UP": "0",
+        "OMEGA_SUN_ROOMS": "1"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "room-a",
+      "at": 4,
+      "count": 16
+    },
+    {
+      "name": "room-b",
+      "at": 12,
+      "count": 16
+    },
+    {
+      "name": "room-c",
+      "at": 19,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

@@ -99,7 +99,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: target/omega-runner/prebuilt
-          key: omega-native-keys-v1-${{ hashFiles('runner/native-input/**', 'runner/manifest.json', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1') }}
+          key: omega-native-keys-v2-${{ hashFiles('runner/native-input/**', 'runner/test-scenes/**', 'runner/manifest.json', 'scripts/Build-OmegaRunnerNG.ps1', 'scripts/lib/RunnerBuild.ps1') }}
           lookup-only: true
       - name: Install the Rust toolchain
         if: steps.done.outputs.cache-hit != 'true'

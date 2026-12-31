@@ -31,6 +31,12 @@ jobs:
       # Includes xtask's repository_passes_policy, the asset-policy check.
       - name: Tests
         run: cargo test --workspace --locked
+      # A small workspace of its own, without dependencies.
+      - name: Test scenes
+        working-directory: runner/test-scenes
+        run: |
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
 
   # Compile and link both workspaces on pull requests too. Each has its own
   # target directory because they contain different crates with the same names.

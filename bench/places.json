@@ -1,0 +1,14 @@
+{
+  "about": "Places for A/B tests, in the title's world metres: x east, y north, z up; yaw 0 looks north, 90 west. From VIrage's scouted zones (VIrage-bench/VIrage, GPL-3.0-or-later) and Omega's own tests. Run bench/tests/map-survey.json and bench/Build-Map.ps1 for a picture of the whole map with these coordinates; add a place here when a test finds one.",
+  "places": [
+    { "name": "abismo-key-causeway", "x": -6322.3, "y": -6898.1, "z": 17.4, "about": "Road from the shore out over the water, 300 m east-southeast (yaw -104). Water on both sides.", "good_for": ["water", "reflections"], "source": "VIrage zones/abismo-key-road" },
+    { "name": "atlantic-coast", "x": 2183.7, "y": 1087.1, "z": 14.4, "about": "300 m straight along the coast, south-southwest (yaw 166).", "good_for": ["coast", "water", "streaming"], "source": "VIrage zones/atlantic-coast" },
+    { "name": "emerald-spring", "x": -3886.4, "y": 2448.0, "z": 31.2, "about": "300 m road, descending 9 m, south-southwest (yaw 146).", "good_for": ["trees", "foliage"], "source": "VIrage zones/emerald-spring" },
+    { "name": "port-gellhorn-road", "x": -6638.2, "y": 4243.0, "z": 35.4, "about": "255 m road, descending 15 m, south-southeast (yaw -164).", "good_for": ["town", "port"], "source": "VIrage zones/port-gellhorn-road" },
+    { "name": "vice-city-downtown", "x": -765.2, "y": -810.5, "z": 15.8, "about": "300 m downtown street, north-northeast (yaw -11).", "good_for": ["city", "fps", "textures", "night lights"], "source": "VIrage zones/vice-city-downtown-1" },
+    { "name": "jason-house", "x": -2351.8, "y": -5524.0, "z": 7.7, "about": "Inside the house: a recorded 46 s walk.", "good_for": ["interior", "shadows"], "source": "VIrage zones/jason-house" },
+    { "name": "fast-drive-start", "x": -2054.6, "y": -5476.8, "z": 16.7, "about": "Start of the 8.6 km drive north of Jason's house into denser streets.", "good_for": ["streaming", "texture pop-in", "fps"], "source": "VIrage zones/fast-drive" },
+    { "name": "starfish-balcony", "x": 490, "y": 269, "z": 9, "about": "The owner's spot for water at night: the west balcony of the white villa on the south-west shore of Starfish Island, over the river to the mainland. City lamps south-west (yaw 135), marina south (165), mainland shore west (90). Read off the survey picture, about 10 m either way, and the height is a guess: check the first pictures.", "good_for": ["water", "reflections", "night lights"], "source": "bench/tests/water-balcony.json" },
+    { "name": "starfish-river", "x": 471, "y": 506, "z": 5, "about": "Start of a 390 m glide south down the river between Starfish Island and the mainland, looking west-southwest at the city (yaw 110). Read off the survey picture, about 10 m either way.", "good_for": ["water", "reflections", "night lights"], "source": "bench/tests/water-river.json" }
+  ]
+}

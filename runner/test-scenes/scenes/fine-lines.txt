@@ -1,0 +1,17 @@
+name = Fences and fine lines
+about = Chain link, wire and bamboo against the sky and the city by day, two of them turning: detail thinner than a pixel.
+camera = 471, 506, 40
+yaw = 110
+pitch = 0
+hour = 12
+weather = am_clear
+still = 12
+slide = 20
+speed = 0.25
+
+prop = prop_am_gate_fencechainlink_04a|prop_am_gate_fencechainlink_06a ; -3, 6, 0
+prop = prop_am_gate_fencechainlink_07a|prop_am_gate_fencechainlink_01e ; 3, 9, 0 ; spin=8
+prop = prop_am_gate_fencewire_01a|prop_am_gate_fencewire_01c ; 0, 14, 0
+prop = prop_am_fence_bamboo_01a|prop_am_fence_bamboo_01b ; -6, 14, 0 ; spin=-8
+prop = prop_am_trolley_cage_01a ; 0.5, 5, -0.5 ; spin=20
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 8, 0 ; swing=4,7

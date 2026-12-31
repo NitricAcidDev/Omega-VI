@@ -24,7 +24,7 @@ internal sealed partial class Backend
         File.Exists(Path.Combine(VirageMods, "VIrage.asi"));
 
     private sealed record BenchmarkPlan(string RouteId, string Route, string RouteName, int Repeats, bool WarmUp, bool Uncapped,
-        VirageRun.Board? Board = null, bool Short = false);
+        VirageRun.Board? Board = null, bool Short = false, AbRun? Ab = null);
     private const string PortWatchReportPage = "https://portwatch-vi.xyz/lab/#report";
 
     private bool viragePending;
@@ -240,7 +240,7 @@ internal sealed partial class Backend
             .Replace("Omega-RunnerNG-", "", StringComparison.Ordinal);
         var result = new VirageRun.Result(plan.RouteName, DateTimeOffset.Now, plan.Repeats, plan.WarmUp, plan.Uncapped,
             console, runnerName, ReadPinMarker(VirageVersionFile) ?? "", "failed", "", [], plan.Board is not null, plan.Short);
-        string run = Path.Combine(BenchmarksFolder,
+        string run = plan.Ab?.Folder ?? Path.Combine(BenchmarksFolder,
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + "-" + plan.RouteId);
         try
         {
@@ -254,16 +254,22 @@ internal sealed partial class Backend
             if (plan.Board is null && File.Exists(Path.Combine(PlayerProfiles.Data, gameSettings)))
                 File.Copy(Path.Combine(PlayerProfiles.Data, gameSettings), Path.Combine(data, gameSettings));
             var chosen = WriteBenchmarkGraphics(graphics, catalog, plan.Uncapped, plan.Board);
-            VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
-            if (plan.Board is not null) VirageRun.ApplyPortWatch(start, plan.Board);
+            if (plan.Ab is not null) ApplyAbSettings(graphics, catalog, plan.Ab, chosen);
             chosen["console"] = seriesX ? "series-x" : "series-s";
             chosen["output"] = start.Environment.TryGetValue("LARP_RESOLUTION", out string? output) ? output ?? "" : "";
             chosen["ray_tracing"] = plan.Board is not null ? "hardware" : PreviewRt;
             File.WriteAllText(Path.Combine(run, "port.json"), VirageRun.Manifest(runnerName, chosen));
 
+            VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
+            if (plan.Board is not null) VirageRun.ApplyPortWatch(start, plan.Board);
+            using var gameOver = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            Task shots = plan.Ab is null ? Task.CompletedTask : ApplyAbStart(start, plan, run, gameOver.Token);
+
             string series = Path.Combine(run, "series");
             int exitCode = await RunBenchmarkGame(start, run, stop.Token,
                 plan.Short ? () => VirageRun.DowntownPass(series) is not null : null);
+            gameOver.Cancel();
+            await shots;
             string log = Path.Combine(VirageMods, "VIrage", "VIrage.log");
             if (File.Exists(log)) File.Copy(log, Path.Combine(run, "VIrage.log"), overwrite: true);
             if (stop.IsCancellationRequested)

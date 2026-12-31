@@ -1600,8 +1600,28 @@ function buildBenchmark() {
     { preset: benchValue("preset"), length: benchValue("length"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
+  $("#sceneStart").onclick = () => run("testScene", { id: $("#sceneSelect").value });
+  $("#sceneSelect").onchange = () => showSceneAbout();
   $("#benchRemove").onclick = () => run("virageRemove");
   $("#benchSource").onclick = () => run("url", { url: "https://github.com/VIrage-bench/VIrage" });
+}
+let testScenes = [], sceneKey = "";
+function showSceneAbout() {
+  const scene = testScenes.find(s => s.id === $("#sceneSelect").value);
+  $("#sceneAbout").textContent = scene ? scene.about : "";
+}
+function renderTestScenes(t) {
+  testScenes = t.scenes || [];
+  $("#sceneCard").hidden = !testScenes.length;
+  $("#sceneStart").disabled = !t.canStart || !t.viceHook;
+  $("#sceneStart").title = t.viceHook ? "" : "Needs ViceHook, which comes with Kerosene on the Mods page. Kerosene can stay switched off.";
+  const key = JSON.stringify(testScenes);
+  if (key === sceneKey) return;
+  sceneKey = key;
+  const chosen = $("#sceneSelect").value;
+  $("#sceneSelect").replaceChildren(...testScenes.map(s => new Option(s.name, s.id)));
+  if (testScenes.some(s => s.id === chosen)) $("#sceneSelect").value = chosen;
+  showSceneAbout();
 }
 const BENCH_STATUS = { complete: "Complete", disturbed: "Disturbed", stopped: "Stopped", failed: "Failed" };
 let benchKey = "";
@@ -2267,6 +2287,7 @@ function renderState() {
   renderPlaytime(s.playtime || {});
   renderSessions(s.sessions || []);
   renderBenchmark(s.benchmark || {});
+  renderTestScenes(s.testScenes || {});
 
   renderSaveBackups(s.saveBackups || {});
   renderAchievements(s.achievements || {});

@@ -23,6 +23,8 @@ here, then read the lines around the match. Correct this page when you move some
 | Building and packaging | `scripts/Build-OmegaRunnerNG.ps1`, `scripts/lib/RunnerBuild.ps1`, `runner/manifest.json`, `scripts/Pack-OmegaRelease.ps1` | `scripts/tests/Test-RunnerBuild.ps1` |
 | GitHub builds and releases | `.github/workflows/`, [release guide](release.md) | |
 | Commit policy | `xtask/src/policy.rs` | `cargo test -p xtask` |
+| Graphics test scenes (glass, foliage, chrome, lights) | `runner/test-scenes/` ([its README](../runner/test-scenes/README.md)); launcher side `TestScenes.cs`, `Web/Backend.TestScenes.cs` | `cargo test` there, launcher tests |
+| A/B tests and benchmarks (fixed scenes, scores, the place map) | `bench/` ([its README](../bench/README.md)); launcher side `Web/Backend.AbTest.cs`, frame bursts `larp-gpu/src/capture/shots.rs` | `bench/Score-AbTest.ps1` on a result |
 
 `larp-*` crates are in `runner/source/crates/`. Launcher paths without a folder are in
 `tools/omega-launcher/`. The runner's own

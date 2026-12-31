@@ -1,0 +1,12 @@
+{
+  "name": "heap-long",
+  "about": "VIrage's full reference (six zones, about 11 minutes) flown four times in one start, for memory that grows: read commit_mb_by_run and process_ram_peak_mb. Give \"b\" the runner or variables of a memory fix.",
+  "track": "virage:tracks/virage-reference.toml",
+  "routeSeconds": 660,
+  "runs": 4,
+  "warmUp": false,
+  "settings": { "frame_generation": "off" },
+  "variants": [
+    { "name": "a" }
+  ]
+}

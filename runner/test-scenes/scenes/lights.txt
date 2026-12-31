@@ -1,0 +1,21 @@
+name = Light strips
+about = Thin bright tubes, panels and neon at several distances at night, with a ball and a turning fence passing in front: lines that shimmer or break up.
+camera = 471, 506, 40
+yaw = 110
+pitch = 0
+hour = 23
+weather = am_clear
+still = 12
+slide = 20
+speed = 0.2
+
+prop = prop_am_light_utility_fluoro_01a ; -2, 4, 0.8
+prop = prop_am_light_utility_fluoro_02a ; 0, 7, 0.8
+prop = prop_am_light_utility_fluoro_03e ; 2.5, 12, 0.8
+prop = prop_am_light_utility_led_01a ; -5, 20, 0.8 ; turn=20
+prop = prop_am_light_panel_led_01a|prop_am_light_panel_fluoro_01a ; 1.6, 5, -0.4
+prop = prop_am_sign_neon_open_03a|prop_am_sign_neon_open_04a ; -1.4, 6, -0.5
+prop = prop_am_sign_neon_cocktail_01a ; 3.5, 10, -0.5
+prop = prop_am_festoonlight_01b|prop_am_festoonlight_01c ; 0, 15, 1.5
+prop = prop_am_gate_fencechainlink_04a|prop_am_gate_fencechainlink_06a ; 0, 9, -0.5 ; spin=10
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 3, 0.2 ; swing=2.5,6

@@ -419,6 +419,16 @@
         <button class="link" id="benchSource">Powered by VIrage</button><span class="muted small">GPL-3.0-or-later</span>
       </div>
     </div>
+    <div class="card" id="sceneCard" hidden>
+      <div class="card-head"><h3>Test scenes</h3></div>
+      <p class="muted">Glass, leaves, chrome and lights in front of a fixed camera, to look at one graphics problem with the same picture every time.</p>
+      <div class="row-actions coop-save-choice">
+        <select id="sceneSelect" aria-label="Test scene"></select>
+        <button class="btn" id="sceneStart">Open scene</button>
+      </div>
+      <p class="muted small" id="sceneAbout"></p>
+      <p class="muted small">Opens in a copy of your Sandbox, without your mods, and nothing you play there is kept. In the game, hold Ctrl and Shift: Page Down and Page Up change the scene, Home starts it again, End gives you your character back.</p>
+    </div>
     <div class="card runs-card">
       <div class="card-head"><h3>Results</h3></div>
       <table class="runs" id="benchTable"><thead><tr><th>Started</th><th>Route</th><th class="num">Average FPS</th><th class="num">1% low</th><th class="num">99th percentile</th><th>Result</th><th></th></tr></thead><tbody id="benchRuns"></tbody></table>

@@ -1,0 +1,50 @@
+{
+  "name": "scene-shadows",
+  "about": "Sun shadows of leaves, wire and a moving ball at Low: do they flicker, and does tracing them at Medium stop it?",
+  "scene": "shadows",
+  "track": "scene-shadows.toml",
+  "routeSeconds": 32,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off",
+    "raw_reflections": "on",
+    "rt_directional_shadows": "low"
+  },
+  "variants": [
+    {
+      "name": "low",
+      "env": {
+        "OMEGA_SUN_LOW_UP": "0",
+        "OMEGA_SUN_ROOMS": "0"
+      }
+    },
+    {
+      "name": "medium",
+      "env": {
+        "OMEGA_SUN_LOW_UP": "1",
+        "OMEGA_SUN_ROOMS": "0"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "still",
+      "at": 6,
+      "count": 16
+    },
+    {
+      "name": "moving",
+      "at": 20,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

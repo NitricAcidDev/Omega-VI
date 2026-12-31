@@ -1,0 +1,56 @@
+{
+  "name": "scene-chrome",
+  "about": "Do reflection_dots and raw_game_filter leave sharp, moving reflections on cars, steel and mirrors alone?",
+  "scene": "chrome",
+  "track": "scene-chrome.toml",
+  "routeSeconds": 32,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off",
+    "raw_reflections": "on"
+  },
+  "variants": [
+    {
+      "name": "no-dots-fix",
+      "env": {
+        "OMEGA_REFLECTION_DOTS": "0",
+        "OMEGA_RAW_GAME_FILTER": "0"
+      }
+    },
+    {
+      "name": "dots-fix",
+      "env": {
+        "OMEGA_REFLECTION_DOTS": "1",
+        "OMEGA_RAW_GAME_FILTER": "0"
+      }
+    },
+    {
+      "name": "game-filter",
+      "env": {
+        "OMEGA_REFLECTION_DOTS": "1",
+        "OMEGA_RAW_GAME_FILTER": "1"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "still",
+      "at": 6,
+      "count": 16
+    },
+    {
+      "name": "moving",
+      "at": 20,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

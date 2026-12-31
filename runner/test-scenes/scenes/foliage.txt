@@ -1,0 +1,19 @@
+# The game's trees cannot be made by name, so this is a real place with trees and palms around a
+# car park, and overgrown fences in front of them.
+name = Foliage
+about = Trees and palms with a low sun behind them, overgrown fences near the camera, and a ball passing behind and in front of the leaves.
+camera = -3916, 2404, 22
+yaw = 146
+pitch = -4
+hour = 16
+weather = am_clear
+wind = 6
+still = 12
+slide = 20
+speed = 0.5
+
+prop = prop_am_fence_wire_veg_01a|prop_am_fence_wire_veg_01b ; -4, 7, -1
+prop = prop_am_fence_wire_veg_02b|prop_am_fence_wire_veg_01c ; 4, 8, -1 ; turn=25
+prop = prop_am_garden_flower_01b ; 0, 4, -0.8
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 5.5, -0.5 ; swing=4,8
+prop = prop_am_beachball_01b|prop_am_beachball_01a ; 0, 10, 0 ; swing=5,9

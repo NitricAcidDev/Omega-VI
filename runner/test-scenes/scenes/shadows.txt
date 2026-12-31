@@ -1,0 +1,17 @@
+# Rooms have a test of their own, bench/tests/shadows-indoors.json: nothing here can build one.
+name = Sun shadows
+about = Half-shaded grass under trees in the morning, seen from above, with fences and a ball that throw their own shadows: leaf and wire shadows that flicker, still and with the camera moving.
+camera = -3916, 2404, 22
+yaw = 146
+pitch = -24
+hour = 9
+weather = am_clear
+wind = 6
+still = 12
+slide = 20
+speed = 1
+
+prop = prop_am_fence_wire_veg_01a|prop_am_fence_wire_veg_01b ; -4, 16, -1 ; ground
+prop = prop_am_gate_fencechainlink_04a|prop_am_gate_fencechainlink_06a ; 1, 15, -1 ; turn=40 ground
+prop = prop_am_parasol_beach_01a ; 5, 18, -1 ; ground
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 13, -1 ; swing=4,8 ground

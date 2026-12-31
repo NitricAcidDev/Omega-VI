@@ -1,0 +1,24 @@
+# Panes one behind another, lamps behind them, and a ball passing in front.
+name = Glass
+about = Glass doors in two rows with lamps behind them and the city at night beyond: see-through layers, reflections on them, and something moving in front.
+camera = 471, 506, 40
+yaw = 110
+pitch = 0
+hour = 22
+weather = am_clear
+still = 12
+slide = 20
+speed = 0.15
+
+prop = prop_am_door_com_sliding_01a_l|prop_am_door_com_sliding_01a_r ; -3.2, 5, 0
+prop = prop_am_door_fleeca_01a_l ; -1.6, 5, 0
+prop = prop_am_door_gasstation_02a_l|prop_am_door_gasstation_02a_r ; 0, 5, 0
+prop = prop_am_shopfront_01a_door_r ; 1.6, 5, 0
+# At an angle, so that it mirrors the side.
+prop = prop_am_door_com_sliding_01a_r|prop_am_door_com_sliding_01a_l ; 3.2, 5, 0 ; turn=35
+prop = prop_am_door_gasstation_02a_r|prop_am_door_gasstation_02a_l ; -0.8, 6.5, 0 ; turn=-20
+prop = prop_am_door_fleeca_01a_l ; 0.8, 6.5, 0 ; turn=20
+prop = prop_am_light_pendant_orb_02a ; -2.4, 8, 0.3
+prop = prop_am_worklight_01a ; 0, 8, 0
+prop = prop_am_light_utility_fluoro_01a|prop_am_light_utility_fluoro_02a ; 2.4, 8, 0.3
+prop = prop_am_beachball_01a|prop_am_beachball_01b ; 0, 3.5, -0.3 ; swing=2,6

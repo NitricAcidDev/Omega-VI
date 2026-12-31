@@ -1,0 +1,46 @@
+{
+  "name": "scene-foliage",
+  "about": "Do Raw reflections make leaves moving in the wind flicker more?",
+  "scene": "foliage",
+  "track": "scene-foliage.toml",
+  "routeSeconds": 32,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off"
+  },
+  "variants": [
+    {
+      "name": "raw-off",
+      "settings": {
+        "raw_reflections": "off"
+      }
+    },
+    {
+      "name": "raw-on",
+      "settings": {
+        "raw_reflections": "on"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "still",
+      "at": 6,
+      "count": 16
+    },
+    {
+      "name": "moving",
+      "at": 20,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

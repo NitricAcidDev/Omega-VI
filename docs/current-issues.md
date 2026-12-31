@@ -1,5 +1,20 @@
 # Omega VI current issues
 
+## Graphics test scenes (31 December)
+
+`runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet
+floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page. The
+plugin, its tests, the launcher and its checks pass; **no scene has been run in the game yet**.
+Two parts come with the next runner update: saving the pictures an A/B test scores (`OMEGA_SHOTS_FILE`),
+without which a test gives FPS only, and the switches some tests compare (`OMEGA_REFLECTION_DOTS`,
+`OMEGA_RAW_GAME_FILTER`, `OMEGA_RR_LIGHT_LINES`, `OMEGA_SUN_LOW_UP`, `OMEGA_SUN_ROOMS`, `OMEGA_WATER_STEADY`), which do nothing until then.
+Left to check:
+
+1. By hand: Benchmark page, Glass. Does ViceHook make the props, is the camera right, do the keys work?
+2. `scene-glass.json`: does the plugin get script time in VIrage's own start of the story (`scene.txt`
+   says `ready`), and does VIrage accept a run with ViceHook loaded?
+3. Every scene's first pictures: move props that hide each other; `scene.txt` has their sizes.
+
 ## Flickering sun shadows (30 December)
 
 Uncompiled, on local branch `sun-shadows`. PS5 Pro mode writes `rt_directional_shadows = low`, the

@@ -639,6 +639,39 @@ Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content fo
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
 Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
 
+// The graphics test scenes (TestScenes.cs).
+{
+    string slot = Directory.CreateTempSubdirectory("omega-scenes-").FullName;
+    try
+    {
+        string scenes = Directory.CreateDirectory(Path.Combine(slot, "test-scenes", "scenes")).FullName;
+        File.WriteAllText(Path.Combine(scenes, "glass.txt"), "# a = b\nname = Glass panes\nabout = See = through\nprop = a ; 1, 2, 3\n");
+        Check(TestScenes.List(slot).Length == 0 && TestScenes.List(null).Length == 0, "no test scenes without their plugin");
+        File.WriteAllText(Path.Combine(slot, "test-scenes", TestScenes.Plugin), "plugin");
+        Check(TestScenes.List(slot) is [("glass", "Glass panes", "See = through")], "a test scene is listed by its file's name");
+        string mods = Path.Combine(slot, "mods"), off = Path.Combine(slot, "ViceHook.dll.off");
+        bool refused = false;
+        try { TestScenes.Prepare(slot, mods, [off]); } catch (IOException) { refused = true; }
+        File.WriteAllText(off, "host");
+        TestScenes.Prepare(slot, mods, [Path.Combine(slot, "ViceHook.dll"), off]);
+        Check(refused && File.ReadAllText(Path.Combine(mods, TestScenes.Host)) == "host" && File.Exists(off) &&
+            File.Exists(Path.Combine(mods, TestScenes.Plugin)), "a scene copies a ViceHook that is switched off and leaves it so");
+        string status = Path.Combine(slot, "status.txt");
+        File.WriteAllText(status, "state = ready\nplaced = 9\n");
+        var asked = new System.Diagnostics.ProcessStartInfo();
+        TestScenes.Ask(asked, slot, "glass", status, benchmark: true);
+        Check(asked.Environment["OMEGA_TEST_SCENE"] == "glass" && asked.Environment["OMEGA_TEST_SCENE_BENCH"] == "1" &&
+            TestScenes.Problem(status) is not null, "an earlier run's status does not count");
+        File.WriteAllText(status, "state = ready\nplaced = 9\nmissing = a|b\n");
+        Check(TestScenes.Problem(status) is null, "a scene with a missing prop still counts");
+        File.WriteAllText(status, "state = placing\nplaced = 0\n");
+        Check(TestScenes.Problem(status) is not null, "a scene still being placed is no result");
+        File.WriteAllText(status, "state = ready\nplaced = 0\n");
+        Check(TestScenes.Problem(status) is not null, "a scene with nothing in it is no result");
+    }
+    finally { Directory.Delete(slot, recursive: true); }
+}
+
 // The Benchmark page's runs (Web/VirageRun.cs).
 {
     var bench = new System.Diagnostics.ProcessStartInfo();

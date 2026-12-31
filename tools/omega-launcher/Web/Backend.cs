@@ -162,6 +162,7 @@ internal sealed partial class Backend
             case "virageRemove": await ChangeVirageAsync(remove: true); return null;
             case "benchmarkStart": return StartBenchmark(args);
             case "benchmarkStop": return StopBenchmark();
+            case "testScene": return StartTestScene(Str(args, "id"));
             case "benchmarkReport": return OpenBenchmark(Str(args, "id"), report: true);
             case "benchmarkZip": return ZipBenchmark(Str(args, "id"));
             case "benchmarkPortWatch": WebLauncher.OpenExternal(PortWatchReportPage); return null;
@@ -770,6 +771,7 @@ internal sealed partial class Backend
             build = Versions(),
             vise = ViseState(),
             benchmark = BenchmarkState(),
+            testScenes = TestSceneState(),
             achievements = AchievementsState(),
             checks = new
             {

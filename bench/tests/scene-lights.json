@@ -1,0 +1,47 @@
+{
+  "name": "scene-lights",
+  "about": "Does rr_light_lines steady thin bright tubes and neon at night?",
+  "scene": "lights",
+  "track": "scene-lights.toml",
+  "routeSeconds": 32,
+  "runs": 1,
+  "warmUp": true,
+  "settings": {
+    "frame_generation": "off",
+    "raw_reflections": "on"
+  },
+  "variants": [
+    {
+      "name": "lines-off",
+      "env": {
+        "OMEGA_RR_LIGHT_LINES": "0"
+      }
+    },
+    {
+      "name": "lines-on",
+      "env": {
+        "OMEGA_RR_LIGHT_LINES": "1"
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "still",
+      "at": 6,
+      "count": 16
+    },
+    {
+      "name": "moving",
+      "at": 20,
+      "count": 16
+    }
+  ],
+  "score": {
+    "region": [
+      0.0,
+      0.05,
+      1.0,
+      0.95
+    ]
+  }
+}

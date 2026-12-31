@@ -1,0 +1,14 @@
+{
+  "name": "city-drive",
+  "about": "VIrage's downtown zone, noon then night, for FPS and texture loading. As written it is an A/A test (the noise between two identical starts); give \"b\" a \"runner\" folder or settings to compare a change.",
+  "track": "virage:tracks/zones/vice-city-downtown-1.toml",
+  "routeSeconds": 60,
+  "runs": 3,
+  "starts": 2,
+  "warmUp": true,
+  "settings": { "frame_generation": "off" },
+  "variants": [
+    { "name": "a" },
+    { "name": "b" }
+  ]
+}
