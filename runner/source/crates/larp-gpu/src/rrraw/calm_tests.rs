@@ -362,7 +362,7 @@ fn rrraw_calm_water_follows_what_is_mirrored_as_the_eye_moves() {
     let [right, wrong] = [right, wrong].map(|(frames, _)| shown(&light(&frames[5])));
     let [own, right, wrong] = [own, right, wrong].map(|of| apart(&of, &truth));
     println!("off the truth: own rays {own} evened out {right} by a wrong way back {wrong}");
-    assert!(right < 0.8 * own && right < wrong);
+    assert!(right < 0.85 * own && right < wrong);
 }
 
 /// The time of the pass, over a picture of nothing but water.

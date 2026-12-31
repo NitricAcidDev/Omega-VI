@@ -39,7 +39,7 @@ const CARD_LIMIT: f32 = 0.70;
 /// Of the frame's budget: above this it is too slow, and a larger size must stay below that.
 const TOO_SLOW: f32 = 1.05;
 const ROOMY: f32 = 0.93;
-/// Seconds of play before a step up, first and at most.
+/// Seconds of play at one size before a step up, first and at most.
 const CLIMB_AFTER: u32 = 120;
 const CLIMB_AFTER_MOST: u32 = 1920;
 /// A step up taken back within this many seconds of play was a wrong one.
@@ -621,7 +621,7 @@ mod tests {
     #[test]
     fn it_climbs_back_slowly_and_does_not_swing() {
         let mut game = Game::new(28.0);
-        game.play(200, 10);
+        game.play(60, 10);
         assert_eq!(game.scale(), 0.5);
         game.card = 14.0;
         game.play(100, 10);

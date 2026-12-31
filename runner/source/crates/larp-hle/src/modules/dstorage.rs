@@ -4879,6 +4879,8 @@ mod queue_tests {
             lanes.sound_first = sound_first;
             lanes.lanes.insert(1, Lane::new(2, 512));
             lanes.lanes.insert(2, Lane::new(-1, 512));
+            // The low class has had its share: its reads come after the others.
+            lanes.clock[0] = 1 << 40;
             push_small(&mut lanes, 1, 3);
             push_sound(&mut lanes, 2);
             let mut taken = Vec::new();
