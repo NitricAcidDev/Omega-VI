@@ -1,5 +1,5 @@
 //! Omega (runner-231): the start menu's buttons as the title's own prompts draw them
-//! (NitricAcidDev, 10 December 2026: "make glyphs use the actual ones that the game uses"). A key is
+//! (the owner, 10 December 2026: "make glyphs use the actual ones that the game uses"). A key is
 //! the key caps' white cap and black label ([`super::key_caps`]); a pad button is the icon
 //! movie's own picture of it, as the title shows it (Xbox) or as [`super::playstation`]
 //! redraws it. What each paints comes back as [`gfx::Layer`]s in the icon's cell

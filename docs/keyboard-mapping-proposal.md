@@ -1,6 +1,6 @@
 # Keyboard mapping proposal (GTA V / RDR2 style)
 
-Status: proposal only. No default changes. The locked map in `docs/default-controls.md` stands until NitricAcidDev approves any row here. Written 17 Dec 2026 from the 16 Dec key audit (what each key presses alone per context) and from memory of the two games' PC defaults, so check the right-hand column against the games before relying on it.
+Status: proposal only. No default changes. The locked map in `docs/default-controls.md` stands until the owner approves any row here. Written 17 Dec 2026 from the 16 Dec key audit (what each key presses alone per context) and from memory of the two games' PC defaults, so check the right-hand column against the games before relying on it.
 
 ## What the audit found about the shipped map
 
@@ -31,4 +31,4 @@ Status: proposal only. No default changes. The locked map in `docs/default-contr
 
 ## Suggested next step
 
-Nothing to change before NitricAcidDev plays the 126 build. If a swap is wanted, the lowest-risk one is moving cover/block to Q only if RB can live elsewhere in the weapon wheel (it is already RB only when no wheel is open). Any change goes through `patch 98-default-controls-map.patch`, `catalog.js`, `Backend.F1.cs` and the `shipped_default_controls_are_the_15_december_map` test together.
+Nothing to change before the owner plays the 126 build. If a swap is wanted, the lowest-risk one is moving cover/block to Q only if RB can live elsewhere in the weapon wheel (it is already RB only when no wheel is open). Any change goes through `patch 98-default-controls-map.patch`, `catalog.js`, `Backend.F1.cs` and the `shipped_default_controls_are_the_15_december_map` test together.

@@ -6015,7 +6015,7 @@ pub(crate) mod tests {
         assert_eq!(jog_buttons, 0, "no sprint without a step");
     }
 
-    /// NitricAcidDev, 16 December, again: Shift is the sprint (left stick click) and must never press
+    /// The owner, 16 December, again: Shift is the sprint (left stick click) and must never press
     /// A or X (jump), in any sprint mode, in any layout.
     #[test]
     fn shift_never_presses_a_or_jump_in_any_mode_or_layout() {
@@ -6055,9 +6055,9 @@ pub(crate) mod tests {
         assert_eq!(route_caps(RouteState { on_foot: true, ..Default::default() }), none);
     }
 
-    /// The controls NitricAcidDev decided on 15 December. If this fails, someone changed the shipped
+    /// The controls the owner decided on 15 December. If this fails, someone changed the shipped
     /// keymap: change docs/default-controls.md, the launcher (Backend.F1.cs, catalog.js) and
-    /// this test together, and only on his say-so.
+    /// this test together, and only on the owner's say-so.
     #[test]
     fn leaving_and_coming_back_to_the_window_never_switches_focus() {
         FOCUS_LATCH.store(false, Relaxed);

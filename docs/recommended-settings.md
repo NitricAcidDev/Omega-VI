@@ -157,7 +157,7 @@ Leave or set as follows; none changes the picture:
 These ignore scene differences (the owner's runs used walks that did not repeat
 closely, as performance.md says), so quote them as ranges and not as results.
 
-## Proposed tests (not run; waiting for NitricAcidDev's go)
+## Proposed tests (not run; waiting for the owner's go)
 
 Each is a short unattended run with the stats panel and `LARP_CARD_TIMES=1`,
 same save and pad script as the 15 December baseline, NR off.

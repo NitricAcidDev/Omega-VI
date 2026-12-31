@@ -1,6 +1,6 @@
 # More native key binds: proposal (nothing here is implemented)
 
-Status: suggestion only, for NitricAcidDev's approval. No default changes are made by this file.
+Status: suggestion only, for the owner's approval. No default changes are made by this file.
 
 ## What already has a direct key
 
