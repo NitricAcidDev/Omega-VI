@@ -16354,9 +16354,6 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
-        if kind == DISPATCH {
-            crate::barriers::before_dispatch(list);
-        }
         // Raw reflections write every pixel this program would: theirs first, and where they
         // could be recorded the title's is left out.
         let mut raw_gate = raw_gate;
@@ -16375,6 +16372,9 @@ impl State {
                 why("prepare failed");
                 return false;
             }
+        }
+        if kind == DISPATCH {
+            crate::barriers::before_dispatch(list);
         }
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached on `self.last_sig`.
