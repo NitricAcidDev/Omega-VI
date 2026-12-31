@@ -23911,7 +23911,8 @@ impl Host {
             }
             if let (Some(photo), Some((buffer, footprint))) = (photo, composed_capture) {
                 let hdr_paper_white = crate::hdr::hdr_active().then(crate::hdr::paper_white);
-                let _ = photo.send(crate::capture::photo::PhotoFrame { buffer, footprint, hdr_paper_white });
+                let at = std::time::Instant::now();
+                let _ = photo.send(crate::capture::photo::PhotoFrame { buffer, footprint, hdr_paper_white, presented: frame, at });
             }
             let entry;
             {

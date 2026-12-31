@@ -16,6 +16,9 @@ pub(crate) struct PhotoFrame {
     pub(crate) buffer: ID3D12Resource,
     pub(crate) footprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
     pub(crate) hdr_paper_white: Option<f32>,
+    /// The presenter's frame number and when it was sent, for [`super::shots`].
+    pub(crate) presented: u64,
+    pub(crate) at: std::time::Instant,
 }
 
 struct PhotoRequests {
@@ -94,6 +97,12 @@ pub fn capture_png() -> Result<(u64, Vec<u8>)> {
     Ok((id, photo.rows()?.encode()?))
 }
 
+/// The next presented frame, read back but not yet converted ([`super::shots`]).
+pub(crate) fn next_frame() -> Result<PhotoFrame> {
+    let (id, receive) = PHOTOS.request()?;
+    PHOTOS.wait(id, receive, PRESENT_TIMEOUT)
+}
+
 fn pixel_size(format: DXGI_FORMAT) -> Result<usize> {
     match format {
         DXGI_FORMAT_R8G8B8A8_UNORM
@@ -107,6 +116,10 @@ fn pixel_size(format: DXGI_FORMAT) -> Result<usize> {
 }
 
 impl PhotoFrame {
+    pub(crate) fn png(&self) -> Result<Vec<u8>> {
+        self.rows()?.encode()
+    }
+
     fn rows(&self) -> Result<super::PngRows> {
         let format = self.footprint.Footprint.Format;
         let pixel_size = pixel_size(format)?;
@@ -321,6 +334,8 @@ mod tests {
             buffer: buffer.clone(),
             footprint,
             hdr_paper_white: None,
+            presented: 0,
+            at: std::time::Instant::now(),
         };
         let requests = PhotoRequests::new();
         let (old, receive) = requests.request().unwrap();
