@@ -264,8 +264,8 @@ internal sealed partial class Backend
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
         bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null)
     {
-        // The PortWatch benchmark runs as Series X whatever the player has chosen.
-        bool seriesX = settings.SeriesX || benchmark?.PortWatch == true;
+        // A PortWatch benchmark runs as its own console whatever the player has chosen.
+        bool seriesX = benchmark?.Board?.SeriesX ?? settings.SeriesX;
         string? exe = GamePath();
         string? runner = PreviewRunnerExe();
         if (exe is null || runner is null || !LaunchIdle || RunnerIsRunning())

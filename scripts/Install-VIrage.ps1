@@ -11,8 +11,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # One fixed release, so results stay comparable. Read its changes before moving to another.
-$version = '1.0.0'
-$sha256 = '6349c732b1658376436b6b7ad213a1a1cd4df438bfdd2c5229542698dcdf62a0'
+$version = '1.1.1'
+$sha256 = 'f40fad8390513efa2aa9063183c0e9fbace63ae14910a0535cf532b4d47d33f8'
 
 if ($RequireClosed -and (Get-Process omega,victory,darner -ErrorAction SilentlyContinue)) {
     throw 'Close the game before changing VIrage.'

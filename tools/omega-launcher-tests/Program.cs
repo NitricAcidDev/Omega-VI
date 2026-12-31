@@ -659,19 +659,57 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
     Check(VirageRun.GraphicsChanges(false).SequenceEqual([("frame_generation", "off")]) &&
         VirageRun.GraphicsChanges(true).Contains(("frame_rate", "uncapped")), "generated frames are never measured");
 
-    var pins = VirageRun.PortWatchChanges(true, "fsr", ["shadow_quality"]).ToDictionary(p => p.Key, p => p.Value);
+    var x = VirageRun.Boards[0];
+    var s = VirageRun.Boards[1];
+    var pins = VirageRun.PortWatchChanges(x, true, "fsr", ["shadow_quality", "rt_local_shadows"]).ToDictionary(p => p.Key, p => p.Value);
     Check(pins["upscaler"] == "dlss" && pins["upscaler_mode"] == "quality" && pins["ray_reconstruction"] == "on" &&
-        pins["raw_reflections"] == "on" && pins["shadow_quality"] == "" && pins["texture_detail"] == "",
-        "PortWatch on NVIDIA is DLSS Quality with raw reflections and the title's own quality");
-    var other = VirageRun.PortWatchChanges(false, "xess", []).ToDictionary(p => p.Key, p => p.Value);
-    Check(other["upscaler"] == "xess" && other["upscaler_mode"] == "ultra quality" && other["raw_reflections"] == "off",
-        "PortWatch on other cards keeps XeSS on Ultra Quality, without raw reflections");
+        pins["raw_reflections"] == "on" && pins["shadow_quality"] == "" && pins["motion_blur"] == "off" &&
+        pins["rt_directional_shadows"] == "ultra" && pins["rt_local_shadows"] == "ultra",
+        "PortWatch Series X is DLSS Quality with Ultra ray-traced shadows and no motion blur");
+    var other = VirageRun.PortWatchChanges(s, false, "xess", []).ToDictionary(p => p.Key, p => p.Value);
+    Check(other["upscaler"] == "xess" && other["upscaler_mode"] == "ultra quality" && other["raw_reflections"] == "off" &&
+        other["rt_directional_shadows"] == "low" && other["rt_local_shadows"] == "low",
+        "PortWatch Series S keeps XeSS on Ultra Quality, with Low ray-traced shadows");
     bench.Environment["LARP_UPSCALER_SCALE"] = "0.5";
     bench.Environment["LARP_DLSS_PRESET"] = "m";
-    VirageRun.ApplyPortWatch(bench);
+    VirageRun.ApplyPortWatch(bench, x);
     Check(bench.Environment["LARP_RESOLUTION"] == "3840x2160" && bench.Environment["LARP_RT"] == "hardware" &&
-        !bench.Environment.ContainsKey("LARP_UPSCALER_SCALE") && bench.Environment["LARP_DLSS_PRESET"] == "k",
-        "PortWatch output, ray tracing and Quality win over launch variables");
+        !bench.Environment.ContainsKey("LARP_UPSCALER_SCALE") && bench.Environment["LARP_DLSS_PRESET"] == "k" &&
+        bench.Environment["VIRAGE_PRESET"] == "portwatch-series-x",
+        "PortWatch output, preset and Quality win over launch variables");
+    VirageRun.ApplyPortWatch(bench, s);
+    Check(bench.Environment["LARP_RESOLUTION"] == "1920x1080" && bench.Environment["OMEGA_SUN_LOW_UP"] == "0" &&
+        bench.Environment["OMEGA_SUN_SHADOWS"] == "0" && bench.Environment["OMEGA_LIVE_SWITCHES"] == "0" &&
+        bench.Environment["OMEGA_PLAY_TEST"] == "0", "nothing raises Series S shadows or switches during the run");
+    string install = ModScripts.Read(typeof(VirageRun).Assembly, "Install-VIrage.ps1") ?? "";
+    Check(install.Contains($"$version = '{VirageRun.Version}'"), "the page and the install script name one VIrage release");
+
+    string series = Directory.CreateTempSubdirectory("omega-virage-").FullName;
+    try
+    {
+        string first = Directory.CreateDirectory(Path.Combine(series, "pass_01_a")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(series, "pass_02_downtown")).FullName;
+        foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
+            File.WriteAllText(Path.Combine(first, name), "{}");
+        File.WriteAllText(Path.Combine(second, "prewarm.json"), "{}");
+        Check(VirageRun.DowntownPass(series) is null, "a short run is not finished before the downtown pass is");
+        foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
+            File.WriteAllText(Path.Combine(second, name), "{}");
+        Directory.CreateDirectory(Path.Combine(series, "pass_03_cut"));
+        File.WriteAllText(Path.Combine(series, "pass_03_cut", "prewarm.json"), "{}");
+        Check(VirageRun.DowntownPass(series) == second, "the second pass is the downtown one");
+        string zip = Path.Combine(series, "portwatch-results.zip");
+        VirageRun.ZipPasses(series, zip);
+        using var archive = System.IO.Compression.ZipFile.OpenRead(zip);
+        var names = archive.Entries.Select(entry => entry.FullName).ToHashSet();
+        Check(names.Contains("pass_01_a/run_01.csv") && names.Contains("pass_02_downtown/run_01.json") &&
+            !names.Any(name => name.StartsWith("pass_03", StringComparison.Ordinal)),
+            "the ZIP holds each finished pass in its own folder");
+    }
+    finally
+    {
+        Directory.Delete(series, recursive: true);
+    }
 
     var pass = VirageRun.ReadPass("""{"route":{"name":"city_60s"},"runs_valid":3,"runs_planned":3,"metrics":{"avg_fps":{"mean":41.5},"low_1pct_avg_fps":{"mean":30.25},"p99_ms":{"mean":33.1}}}""");
     Check(pass == new VirageRun.Pass("city_60s", 41.5, 30.25, 33.1, 3, 3), "a VIrage summary is read");

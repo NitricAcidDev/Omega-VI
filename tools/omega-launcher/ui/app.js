@@ -1558,28 +1558,46 @@ function renderWarmup(w, sh) {
 }
 
 // ---- Benchmark (Web/Backend.Benchmark.cs) ----
-const BENCH_DEFAULTS = { preset: "current", route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
+const BENCH_DEFAULTS = { preset: "current", length: "short", route: "city", repeats: "3", warmUp: "1", uncapped: "1" };
 const benchRows = [];
-const benchValue = key => localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
+// "portwatch" was the Series X preset's name before there were two.
+const benchValue = key => {
+  const v = localStorage.getItem("bench." + key) || BENCH_DEFAULTS[key];
+  return v === "portwatch" ? "portwatch-x" : v;
+};
+// PortWatch fixes the route, the runs and the limits, so only its length is asked.
+const BENCH_PORTWATCH_ROWS = ["length"], BENCH_CURRENT_ROWS = ["route", "repeats", "warmUp", "uncapped"];
+function showBenchRows() {
+  const portWatch = benchValue("preset") !== "current";
+  benchRows.forEach(r => {
+    const key = r.dataset.key.slice("bench_".length);
+    if (BENCH_PORTWATCH_ROWS.includes(key)) r.hidden = !portWatch;
+    if (BENCH_CURRENT_ROWS.includes(key)) r.hidden = portWatch;
+  });
+}
 function buildBenchmark() {
   const option = (key, label, type, choices, help) => {
     const item = { local: true, key: "bench_" + key, label, type, choices, help, def: BENCH_DEFAULTS[key], get: () => benchValue(key),
-      onChange(v) { localStorage.setItem("bench." + key, v); benchRows.forEach(r => r.refresh()); } };
+      onChange(v) { localStorage.setItem("bench." + key, v); benchRows.forEach(r => r.refresh()); showBenchRows(); } };
     const r = row(item, false);
     benchRows.push(r);
     return r;
   };
   $("#benchOptions").replaceChildren(
-    option("preset", "Settings", "choice", [["current", "Current settings"], ["portwatch", "PortWatch (Series X, 4K)"]],
-      "PortWatch: Series X, 1440p upscaled to 4K on Quality, ray tracing on, the game's default quality settings, and raw reflections on NVIDIA cards. Your own settings are not changed."),
+    option("preset", "Settings", "choice", [["current", "Current settings"], ["portwatch-x", "PortWatch Series X (4K)"],
+      ["portwatch-s", "PortWatch Series S (1080p)"]],
+      "PortWatch: the console's own defaults, ray tracing on, upscaled on Quality (1440p to 4K, or 720p to 1080p), ray-traced shadows Ultra on Series X and Low on Series S, and raw reflections on NVIDIA cards. Your own settings are not changed."),
+    option("length", "Length", "choice", [["short", "Short (about 5 minutes)"], ["full", "Full (about 25 minutes)"]],
+      "Short closes the game after the downtown pass, which is all PortWatch then counts. Full flies all seven passes."),
     option("route", "Route", "choice", [["city", "City flight (1 minute)"], ["street", "City streets (1 minute)"],
       ["night", "Night and fog (1 minute)"], ["fast", "Fast drive (6 minutes)"], ["reference", "Full reference (25 minutes)"]],
       "The time is for one run, without loading. The full reference covers six places, day and night."),
     option("repeats", "Measured runs", "choice", [["1", "1"], ["3", "3"], ["5", "5"]], "More runs give a steadier average."),
     option("warmUp", "Warm-up run first", "toggle", ["0", "1"], "Flies the route once without measuring, so shaders and the world are loaded. Adds one run."),
     option("uncapped", "Remove frame limits", "toggle", ["0", "1"], "Turns VSync, frame pacing and the frame-rate cap off for the benchmark only."));
+  showBenchRows();
   $("#benchStart").onclick = () => run("benchmarkStart",
-    { preset: benchValue("preset"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
+    { preset: benchValue("preset"), length: benchValue("length"), route: benchValue("route"), repeats: benchValue("repeats"), warmUp: benchValue("warmUp") === "1", uncapped: benchValue("uncapped") === "1" });
   $("#benchStop").onclick = () => run("benchmarkStop");
   $("#benchInstall").onclick = () => run("virageInstall");
   $("#benchRemove").onclick = () => run("virageRemove");
@@ -1597,8 +1615,8 @@ function renderBenchmark(b) {
   $("#benchStop").hidden = !b.running;
   $("#benchStop").disabled = !!b.stopping;
   $("#benchInstall").hidden = !!b.running;
-  $("#benchInstall").textContent = b.installed ? "Reinstall" : "Install VIrage";
-  $("#benchInstall").classList.toggle("primary", !b.installed);
+  $("#benchInstall").textContent = b.outdated ? "Update VIrage" : b.installed ? "Reinstall" : "Install VIrage";
+  $("#benchInstall").classList.toggle("primary", !b.installed || !!b.outdated);
   $("#benchInstall").classList.toggle("busy", !!b.pending);
   $("#benchInstall").disabled = $("#benchRemove").disabled = !b.canChange;
   $("#benchRemove").hidden = !b.installed || !!b.running;
@@ -1611,7 +1629,7 @@ function renderBenchmark(b) {
   $("#benchRuns").replaceChildren(...runs.map(r => {
     const tr = el("tr");
     const measured = r.passes.length > 0;
-    const route = el("td", null, r.portWatch ? r.route + " · PortWatch" : r.route);
+    const route = el("td", null, r.portWatch ? r.route + " · PortWatch " + r.console + (r.shortRun ? ", short" : "") : r.route);
     route.title = [r.console, r.runner, r.repeats + (r.repeats === 1 ? " run" : " runs"), r.uncapped ? "no frame limits" : "with frame limits"].join(" · ");
     const fps = el("td", "num", measured ? r.fps.toFixed(1) : "–");
     if (r.passes.length > 1) fps.title = "Average of " + r.passes.length + " parts:\n" + r.passes.map(p => p.name + ": " + p.fps.toFixed(1)).join("\n");
@@ -1626,6 +1644,7 @@ function renderBenchmark(b) {
     };
     if (r.report) links.append(link("Report", "benchmarkReport"), " ");
     links.append(link("Folder", "benchmarkFolder"));
+    if (r.zip) links.append(" ", link("Results ZIP", "benchmarkZip"), " ", link("Report page", "benchmarkPortWatch"));
     tr.append(el("td", null, r.when), route, fps, el("td", "num", measured ? r.low.toFixed(1) : "–"),
       el("td", "num", measured ? r.p99.toFixed(1) + " ms" : "–"), result, links);
     return tr;

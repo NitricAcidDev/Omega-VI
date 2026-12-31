@@ -163,6 +163,8 @@ internal sealed partial class Backend
             case "benchmarkStart": return StartBenchmark(args);
             case "benchmarkStop": return StopBenchmark();
             case "benchmarkReport": return OpenBenchmark(Str(args, "id"), report: true);
+            case "benchmarkZip": return ZipBenchmark(Str(args, "id"));
+            case "benchmarkPortWatch": WebLauncher.OpenExternal(PortWatchReportPage); return null;
             case "benchmarkFolder": return OpenBenchmark(Str(args, "id"), report: false);
             case "keroseneInstall": await ChangeKeroseneAsync(remove: false); return null;
             case "keroseneRemove": await ChangeKeroseneAsync(remove: true); return null;

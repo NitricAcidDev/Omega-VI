@@ -81,11 +81,20 @@ before moving the pin.
   a fixed folder, because the runner's pipeline list depends on the path.
 - The run has its own data folder, emptied each time, with a copy of the game's
   own settings, and its own copy of `settings.ini`. The player's files are only read.
-- **Settings** is **Current settings** (the player's own, copied) or **PortWatch**: PortWatch
-  Lab's rule (Series X, 1440p upscaled to 4K on Quality, ray tracing on), with the title's
-  quality settings at their defaults, the game starting without the player's `settings.xml`,
-  and on NVIDIA DLSS with Ray Reconstruction and raw reflections. The pins are in
-  `VirageRun.PortWatchChanges`; check the rule again before changing them.
+- **Settings** is **Current settings** (the player's own, copied) or **PortWatch Series X**
+  or **Series S**: PortWatch's presets as VIrage 1.1.1 has them (its `docs/portwatch.md`),
+  set for the run with `VIRAGE_PRESET`, the console profile, output, Quality upscaling,
+  motion blur off and both ray-traced shadow levels (Ultra or Low). The other quality
+  settings are the console's defaults, the game starts without the player's `settings.xml`,
+  and NVIDIA cards run DLSS with Ray Reconstruction and raw reflections, which VIrage's
+  seal does not read. `OMEGA_SUN_SHADOWS`, `OMEGA_SUN_LOW_UP` and `OMEGA_LIVE_SWITCHES`
+  are 0, or Omega would raise Series S's Low sun shadows. The pins are in
+  `VirageRun.PortWatchChanges` and `ApplyPortWatch`; check the rule again before
+  changing them.
+- A PortWatch run is **Full** (the seven passes) or **Short**: the launcher closes the game
+  once `pass_02` (downtown) is written, and only that pass is checked and shown.
+  **Results ZIP** packs the finished passes; **Report page** opens PortWatch's. Nothing
+  is uploaded by the launcher.
 - Frame generation is always off. **Remove frame limits** also turns VSync, frame
   pacing and the frame-rate cap off.
 - VIrage closes the game. Only a result its verifier accepts, from the chosen

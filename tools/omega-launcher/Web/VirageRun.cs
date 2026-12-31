@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -9,6 +10,9 @@ namespace OmegaLauncher.Web;
 /// VIrage's launcher contract (docs/launcher.md in VIrage-bench/VIrage).
 internal static class VirageRun
 {
+    /// The release scripts\Install-VIrage.ps1 installs. Another one must be installed over first.
+    internal const string Version = "1.1.1";
+
     /// Id, the route below VIrage's folder, and the name on the Benchmark page.
     internal static readonly (string Id, string Route, string Name)[] Routes =
     [
@@ -24,7 +28,8 @@ internal static class VirageRun
 
     /// omega-run.json: everything the history shows, kept beside VIrage's own files.
     internal sealed record Result(string Route, DateTimeOffset Started, int Repeats, bool WarmUp, bool Uncapped,
-        string Console, string Runner, string Virage, string Status, string Message, Pass[] Passes, bool PortWatch = false)
+        string Console, string Runner, string Virage, string Status, string Message, Pass[] Passes, bool PortWatch = false,
+        bool Short = false)
     {
         internal double Mean(Func<Pass, double> value) => Passes.Length == 0 ? 0 : Passes.Average(value);
     }
@@ -47,6 +52,8 @@ internal static class VirageRun
             // These would win over the run's own graphics file.
             "LARP_FRAME_GENERATION", "LARP_FRAME_RATE", "LARP_FRAME_PACING", "LARP_VSYNC", "LARP_XESS_FG",
         }) env.Remove(name);
+        // Test builds turn switches off and on while the game runs, which a benchmark must not see.
+        env["OMEGA_PLAY_TEST"] = "0";
         // A fixed mods folder: the runner's list of pipelines to prepare depends on its path.
         env["LARP_MODS_DIR"] = mods;
         env["LARP_MODS_DIR_ONLY"] = "1";
@@ -80,15 +87,22 @@ internal static class VirageRun
         yield return ("frame_rate", "uncapped");
     }
 
-    /// PortWatch Lab's rule (portwatch-vi.xyz/lab, checked 30 December 2026): Series X, rendered at
-    /// 2560x1440 and upscaled to 3840x2160, ray tracing on, DLSS or FSR on Quality or XeSS on Ultra
-    /// Quality, no frame generation.
-    internal const string PortWatchOutput = "3840x2160";
+    /// PortWatch's two presets, as VIrage 1.1.1 (docs/portwatch.md) and PortWatch Lab have them,
+    /// checked 31 December 2026: the console profile, its output, the upscaler on Quality (XeSS on
+    /// Ultra Quality), ray tracing on, both ray-traced shadow levels, motion blur and frame
+    /// generation off, no frame limit and no VSync. Both fly the seven passes of the reference track.
+    internal sealed record Board(string Id, string Name, bool SeriesX, string Preset, string Output, string Shadows);
 
-    /// The graphics choices the PortWatch preset pins; "" is the title's own default. On NVIDIA it
-    /// runs DLSS with Ray Reconstruction and raw reflections, which the rule allows and Omega is
-    /// tuned with. The title's quality settings go back to Series X's own.
-    internal static IEnumerable<(string Key, string Value)> PortWatchChanges(bool nvidia, string upscaler,
+    internal static readonly Board[] Boards =
+    [
+        new("x", "Series X", true, "portwatch-series-x", "3840x2160", "ultra"),
+        new("s", "Series S", false, "portwatch-series-s", "1920x1080", "low"),
+    ];
+
+    /// The graphics choices a PortWatch preset pins; "" is the title's own default. On NVIDIA it
+    /// runs DLSS with Ray Reconstruction and raw reflections: VIrage's seal does not read those and
+    /// Omega is tuned with them. The other quality settings go back to the console's own.
+    internal static IEnumerable<(string Key, string Value)> PortWatchChanges(Board board, bool nvidia, string upscaler,
         IEnumerable<string> titleKeys)
     {
         string family = nvidia ? "dlss" : upscaler is "fsr" or "xess" ? upscaler : "fsr";
@@ -96,20 +110,48 @@ internal static class VirageRun
         yield return ("upscaler_mode", family == "xess" ? "ultra quality" : "quality");
         yield return ("ray_reconstruction", nvidia ? "on" : "off");
         yield return ("raw_reflections", nvidia ? "on" : "off");
+        yield return ("motion_blur", "off");
         foreach (string key in new[] { "texture_detail", "full_reflections", "draw_scale", "crowd_density", "traffic_density" })
             yield return (key, "");
-        foreach (string key in titleKeys) yield return (key, "");
+        foreach (string key in titleKeys.Where(key => key is not ("rt_directional_shadows" or "rt_local_shadows")))
+            yield return (key, "");
+        yield return ("rt_directional_shadows", board.Shadows);
+        yield return ("rt_local_shadows", board.Shadows);
     }
 
-    /// Removes what would win over the PortWatch graphics file and sets what is not in it.
-    internal static void ApplyPortWatch(ProcessStartInfo start)
+    /// Removes what would win over the PortWatch graphics file and sets what is not in it. Called
+    /// after <see cref="Apply"/>, which clears any VIrage variables.
+    internal static void ApplyPortWatch(ProcessStartInfo start, Board board)
     {
         var env = start.Environment;
         foreach (string name in new[] { "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_RR", "LARP_RR_RAW",
             "LARP_TEXTURE_DETAIL", "LARP_FULL_REFLECTIONS" }) env.Remove(name);
-        env["LARP_RESOLUTION"] = PortWatchOutput;
+        env["LARP_RESOLUTION"] = board.Output;
         env["LARP_RT"] = "hardware";
         if (env.ContainsKey("LARP_DLSS_PRESET")) env["LARP_DLSS_PRESET"] = "k";
+        // Omega traces Low sun shadows at Medium, which the game would then report: not Series S.
+        env["OMEGA_SUN_SHADOWS"] = "0";
+        env["OMEGA_SUN_LOW_UP"] = "0";
+        // A switch turned by hand in an earlier run must not change this one.
+        env["OMEGA_LIVE_SWITCHES"] = "0";
+        env["VIRAGE_PRESET"] = board.Preset;
+    }
+
+    /// The pass PortWatch counts of a run stopped early: the second one, downtown.
+    internal static string? DowntownPass(string series) => !Directory.Exists(series) ? null
+        : Directory.EnumerateDirectories(series, "pass_02_*").FirstOrDefault(folder =>
+            new[] { "run_01.json", "run_01.csv", "series_summary.json" }.All(file => File.Exists(Path.Combine(folder, file))));
+
+    /// The results folder as PortWatch's report page takes it: every finished pass, in its own folder.
+    internal static void ZipPasses(string series, string zip)
+    {
+        string part = zip + ".part";
+        File.Delete(part);
+        using (var archive = ZipFile.Open(part, ZipArchiveMode.Create))
+            foreach (string folder in SeriesFolders(series))
+                foreach (string file in Directory.EnumerateFiles(folder))
+                    archive.CreateEntryFromFile(file, Path.GetRelativePath(series, file).Replace('\\', '/'));
+        File.Move(part, zip, overwrite: true);
     }
 
     /// port.json: the runner build and the settings two runs must share to be compared.
