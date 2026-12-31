@@ -1091,7 +1091,10 @@ fn module_bytes(path: &Path) -> std::io::Result<[u8; 32]> {
 /// Whether the variable `key` may change what a pipeline is described as.
 fn affects_blobs(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
-    (key.starts_with("LARP_") || key.starts_with("VKD3D_"))
+    (key.starts_with("LARP_")
+        || key.starts_with("VKD3D_")
+        // Omega's own that change a translation.
+        || larp_shader::emit::key::LATER_SWITCHES.contains(&key.as_str()))
         // Shared translation settings include the override and the selected mask.
         && key != "LARP_AMD_FAST_FP"
         && !RUNTIME_ONLY.contains(&key.as_str())
