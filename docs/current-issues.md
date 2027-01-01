@@ -178,7 +178,7 @@ late and the switch does nothing), rough floors and wet roads with the switch bo
 ## Small lamps and bright windows on rough floors (1 January)
 
 A lone ray flashes, and spreading it over 9x9 for one frame makes a moving patch. With
-`reflection_dots`, live `reflection_glow` now averages the mean and lone-light share over time
+`reflection_dots`, live `reflection_glow` (off by default until it holds up in the game) averages the mean and lone-light share over time
 (up to 16 frames of weight). `OMEGA_REFLECTION_GLOW=0` restores dots alone, also the fallback
 without depth or trace motion. Check the still and turning floor tests, GPU time, night lamps
 and a sunny doorway. Frames with no hits reduce the share and may still let spikes through.

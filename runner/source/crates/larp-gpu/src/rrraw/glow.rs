@@ -9,7 +9,7 @@ use super::{calm, distance, energy, hit::Camera};
 use crate::host::HostList;
 use energy::{ComputePass, OutputState, ReadView, WriteView, cached_pass, groups};
 
-static ON: crate::playtest::Trial = crate::playtest::Trial::live("reflection_glow", "OMEGA_REFLECTION_GLOW", true);
+static ON: crate::playtest::Trial = crate::playtest::Trial::live("reflection_glow", "OMEGA_REFLECTION_GLOW", false);
 
 pub(super) fn on() -> bool {
     ON.on() && energy::calms_dots()
