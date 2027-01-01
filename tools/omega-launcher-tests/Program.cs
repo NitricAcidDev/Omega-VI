@@ -800,6 +800,10 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
             File.WriteAllText(Path.Combine(shortSeries, name), "{}");
         Check(VirageRun.DowntownPass(Path.Combine(series, "short")) == shortSeries, "a short run's downtown pass is its first");
+        string flat = Directory.CreateDirectory(Path.Combine(series, "flat")).FullName;
+        foreach (string name in new[] { "run_01.json", "run_01.csv", "series_summary.json" })
+            File.WriteAllText(Path.Combine(flat, name), "{\"route\":\"vice-city-downtown-1-day-night\"}");
+        Check(VirageRun.DowntownPass(flat) == flat, "a one-pass short run has no pass folders and is still finished");
         using var archive = System.IO.Compression.ZipFile.OpenRead(zip);
         var names = archive.Entries.Select(entry => entry.FullName).ToHashSet();
         Check(names.Contains("pass_01_a/run_01.csv") && names.Contains("pass_02_vice-city-downtown-1/run_01.json") &&

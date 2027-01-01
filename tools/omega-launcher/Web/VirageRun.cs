@@ -236,12 +236,19 @@ internal static class VirageRun
         if (portWatch) env["VIRAGE_PRESET"] = shortRun ? board.ShortPreset : board.Preset;
     }
 
-    /// Downtown is first in a short run and second in full runs and older short runs.
-    internal static string? DowntownPass(string series) => !Directory.Exists(series) ? null
-        : Directory.EnumerateDirectories(series, "pass_01_vice-city-downtown*")
+    /// Downtown is first in a short run and second in full runs and older short runs. A track with
+    /// only one pass has no pass folders: VIrage writes it straight into the series folder.
+    internal static string? DowntownPass(string series)
+    {
+        if (!Directory.Exists(series)) return null;
+        static bool Finished(string folder) => new[] { "run_01.json", "run_01.csv", "series_summary.json" }
+            .All(file => File.Exists(Path.Combine(folder, file)));
+        return Directory.EnumerateDirectories(series, "pass_01_vice-city-downtown*")
             .Concat(Directory.EnumerateDirectories(series, "pass_02_vice-city-downtown*"))
-            .FirstOrDefault(folder => new[] { "run_01.json", "run_01.csv", "series_summary.json" }
-                .All(file => File.Exists(Path.Combine(folder, file))));
+            .FirstOrDefault(Finished)
+            ?? (Finished(series) && File.ReadAllText(Path.Combine(series, "series_summary.json"))
+                .Contains("vice-city-downtown", StringComparison.Ordinal) ? series : null);
+    }
 
     /// The results folder as PortWatch's report page takes it: every finished pass, in its own folder.
     internal static void ZipPasses(string series, string zip)

@@ -1,8 +1,8 @@
 {
   "note": "The last published runner. The builder marks a PC build that differs from it as local, so a launcher update keeps it. After publishing a new runner, point this at that release.",
-  "release": "v4.1.0",
+  "release": "v4.2.0",
   "asset": "Omega-Runner-NG.zip",
-  "sha256": "6f8d4af0729bcd33cc51dbc379e03da055b9b97fc8f087fb2b720be07d3c2f8f",
-  "build": "dd4f8dcb80ca65ff",
+  "sha256": "dea1d152fc260aecbbdc8d26991b7b0a8001385f233ae352f5cbb30fb78b0035",
+  "build": "0b532f9a529b8014",
   "sourceAsset": "Omega-VI-Source.zip"
 }

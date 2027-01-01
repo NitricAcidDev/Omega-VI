@@ -1,5 +1,33 @@
 # Omega VI current issues
 
+v4.2.0 (1 January) carries the runner of V1388: compiled, tests passed and played. Entries below that say "not compiled"
+and are part of it are out of date on that point only; whether each fix works is still open. Its translator changed, so
+`shaderCacheRevision` is 4 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
+regenerated.
+
+## Custom benchmark spots (31 December)
+
+**Benchmark → My spots** installs the optional Kerosene add-on. The switch starts off.
+The API layout was checked against Kerosene's ABI 1.3 header and the shot maths against
+`New-AbTrack.ps1`. No builds or game runs during measurements. Next, run the plugin and
+launcher tests, then check Ctrl+Shift+B from a free camera, clipboard text, Story/Sandbox
+switching and a replay with current settings and with a preset.
+
+## Graphics test scenes (31 December)
+
+`runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet
+floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page. The
+plugin, its tests, the launcher and its checks pass; **no scene has been run in the game yet**.
+Two parts come with the next runner update: saving the pictures an A/B test scores (`OMEGA_SHOTS_FILE`),
+without which a test gives FPS only, and the switches some tests compare (`OMEGA_REFLECTION_DOTS`,
+`OMEGA_RAW_GAME_FILTER`, `OMEGA_RR_LIGHT_LINES`, `OMEGA_SUN_LOW_UP`, `OMEGA_SUN_ROOMS`, `OMEGA_WATER_STEADY`), which do nothing until then.
+Left to check:
+
+1. By hand: Benchmark page, Glass. Does ViceHook make the props, is the camera right, do the keys work?
+2. `scene-glass.json`: does the plugin get script time in VIrage's own start of the story (`scene.txt`
+   says `ready`), and does VIrage accept a run with ViceHook loaded?
+3. Every scene's first pictures: move props that hide each other; `scene.txt` has their sizes.
+
 ## Single sounds cut out (30 December)
 
 Different sounds stop for a moment while the rest play on. First reported on V1321, still there on V1374, whose
@@ -24,28 +52,6 @@ title's screenshot call before the runner's own export saw it; phone photos do n
 runner first and copies the screen only when the runner refuses, into the same exports folder. Built 31 December. Left:
 save a photo with native keys on: a `Photo Studio` PNG in Pictures without the FPS line, and
 `Photo Studio screenshot saved` in the log.
-## Custom benchmark spots (31 December)
-
-**Benchmark → My spots** installs the optional Kerosene add-on. The switch starts off.
-The API layout was checked against Kerosene's ABI 1.3 header and the shot maths against
-`New-AbTrack.ps1`. No builds or game runs during measurements. Next, run the plugin and
-launcher tests, then check Ctrl+Shift+B from a free camera, clipboard text, Story/Sandbox
-switching and a replay with current settings and with a preset.
-
-## Graphics test scenes (31 December)
-
-`runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet
-floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page. The
-plugin, its tests, the launcher and its checks pass; **no scene has been run in the game yet**.
-Two parts come with the next runner update: saving the pictures an A/B test scores (`OMEGA_SHOTS_FILE`),
-without which a test gives FPS only, and the switches some tests compare (`OMEGA_REFLECTION_DOTS`,
-`OMEGA_RAW_GAME_FILTER`, `OMEGA_RR_LIGHT_LINES`, `OMEGA_SUN_LOW_UP`, `OMEGA_SUN_ROOMS`, `OMEGA_WATER_STEADY`), which do nothing until then.
-Left to check:
-
-1. By hand: Benchmark page, Glass. Does ViceHook make the props, is the camera right, do the keys work?
-2. `scene-glass.json`: does the plugin get script time in VIrage's own start of the story (`scene.txt`
-   says `ready`), and does VIrage accept a run with ViceHook loaded?
-3. Every scene's first pictures: move props that hide each other; `scene.txt` has their sizes.
 
 ## Flickering sun shadows (30 December)
 
