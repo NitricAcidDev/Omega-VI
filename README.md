@@ -396,6 +396,7 @@ skuza-oss and its contributors (GPL-3.0). Its source, with Omega's changes, is i
 [`runner/source`](runner/source). Many of those changes port fixes from other projects: larp and
 LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
 [Runner build](docs/runner-build.md) explains how the runner is built.
+Multi frame generation on RTX 20, 30 and 40 cards (off by default) uses [MFG-Unlocker](https://github.com/dashdogy/MFG-Unlocker) by dashdogy (MIT; it embeds Intel XeSS data under Intel's terms), downloaded unchanged from its release.
 The launcher's Benchmark page runs [VIrage](https://github.com/VIrage-bench/VIrage) (GPL-3.0-or-later), downloaded unchanged from its release.
 Its test scenes (`runner/test-scenes`) are loaded by [ViceHook](https://github.com/0x000NULL/vicehook) (MIT), use native ids from the GTA VI NativeDB (CC BY 4.0), and place props the way [Kerosene](https://github.com/ACDevkit/Kerosene) (MIT) and its Spooner by Kyuhl do.
 The launcher's PS5 Pro setting values are adapted from [recompdev/tequila v0.3.0](https://github.com/recompdev/tequila) and LMB v0.6.3 (GPL-3.0), by way of Vodka's launcher.

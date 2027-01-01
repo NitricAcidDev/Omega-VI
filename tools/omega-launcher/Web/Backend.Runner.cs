@@ -446,6 +446,7 @@ internal sealed partial class Backend
             };
         }
         if (dlssPreset is "j" or "k" or "l" or "m") start.Environment["LARP_DLSS_PRESET"] = dlssPreset;
+        MfgUnlock.Apply(start, slot, fileValues);
         start.Environment.Remove("LARP_XESS_FG");
         var frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
         if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" &&

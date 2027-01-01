@@ -326,6 +326,22 @@ fn hidden(def: &larp_game::settings::Setting, index: usize) -> bool {
 
 /// The next choice from `from` by `step` (1 or `n - 1`) of `n`, past those
 /// the menu leaves out.
+/// The value cell of `opt`. Upscaler mode's native choice is named for the
+/// card: DLAA is NVIDIA's, and only with DLSS. The file keeps `native`.
+fn shown(opts: &[super::Opt], opt: &super::Opt) -> String {
+    let value = |o: &super::Opt| o.menu_env().map(|e| e.1).or_else(|| o.wanted.map(|i| o.def.choices[i].value));
+    if opt.def.target == Target::UpscalerScale && value(opt) == Some(1.0) {
+        let upscaler = opts.iter().find(|o| o.def.target == Target::Upscaler);
+        let dlss = upscaler.is_none_or(|o| value(o).is_none_or(|v| v == 1.0));
+        return native_label(larp_gpu::host_on_nvidia() && dlss).to_owned();
+    }
+    opt.menu_env().map_or_else(|| opt.text(opt.wanted), |(text, _)| text.clone())
+}
+
+fn native_label(dlaa: bool) -> &'static str {
+    if dlaa { "Native (DLAA)" } else { "Native" }
+}
+
 /// An on/off setting as a switch: whether it is on, the file's value or what
 /// stands in for it, and the choice that turns it over. None for other settings,
 /// and while the title's own value is not known.
@@ -1541,12 +1557,12 @@ fn show(s: &mut State) {
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
         let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
         match opt.menu_env() {
-            Some((text, _)) => {
-                spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
+            Some(_) => {
+                spans.push(span(VALUE_AT, shown(&s.opts, opt), Tone::Fixed));
                 spans.push(span(WHEN_AT, "environment", Tone::Fixed));
             }
             None => {
-                let value = switch(opt).map_or_else(|| opt.text(opt.wanted), |(on, _)| if on { "on" } else { "off" }.to_owned());
+                let value = switch(opt).map_or_else(|| shown(&s.opts, opt), |(on, _)| if on { "on" } else { "off" }.to_owned());
                 spans.push(span(VALUE_AT, value, value_tone(opt.def.choices.len())));
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));

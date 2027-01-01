@@ -614,6 +614,20 @@ if (OperatingSystem.IsWindows())
           RunnerEnvironment.OutputResolution("1920x1080", sizes, true, () => (3440, 1440), benchmark: true) == "1920x1080",
         "Benchmarks keep both Auto and explicit sizes even with Fill wide screens on");
 }
+// The MFG switch names the runner's unlocker only when it is on and the file is there.
+var mfgSlot = Directory.CreateTempSubdirectory("omega-mfg-").FullName;
+var mfgStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
+mfgStart.Environment["LARP_MFG_UNLOCKER"] = "inherited";
+var mfgOn = new Dictionary<string, string> { [MfgUnlock.Key] = "1" };
+MfgUnlock.Apply(mfgStart, mfgSlot, mfgOn);
+Check(!mfgStart.Environment.ContainsKey("LARP_MFG_UNLOCKER"), "MFG switch without the file sets nothing");
+Directory.CreateDirectory(Path.Combine(mfgSlot, "mfg"));
+File.WriteAllText(Path.Combine(mfgSlot, "mfg", "MFGUnlocker.dll"), "");
+MfgUnlock.Apply(mfgStart, mfgSlot, mfgOn);
+Check(mfgStart.Environment["LARP_MFG_UNLOCKER"] == Path.Combine(mfgSlot, "mfg", "MFGUnlocker.dll"), "MFG switch on names the unlocker");
+MfgUnlock.Apply(mfgStart, mfgSlot, new Dictionary<string, string>());
+Check(!mfgStart.Environment.ContainsKey("LARP_MFG_UNLOCKER"), "MFG switch is off by default");
+Directory.Delete(mfgSlot, true);
 
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
@@ -744,6 +758,11 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
     Check(bench.Environment["LARP_RESOLUTION"] == "1920x1080" && bench.Environment["OMEGA_SUN_LOW_UP"] == "0" &&
         bench.Environment["OMEGA_SUN_SHADOWS"] == "0" && bench.Environment["OMEGA_LIVE_SWITCHES"] == "0" &&
         bench.Environment["OMEGA_PLAY_TEST"] == "0", "nothing raises Series S shadows or switches during the run");
+    var tools = new DirectoryInfo(AppContext.BaseDirectory);
+    while (tools is not null && !File.Exists(Path.Combine(tools.FullName, "omega-launcher", "ui", "index.html")))
+        tools = tools.Parent;
+    string page = File.ReadAllText(Path.Combine(tools!.FullName, "omega-launcher", "ui", "index.html"));
+    Check(page.Contains("<div class=\"card setup-card\" id=\"setupRunner\">"), "Setup & Updates shows the runner card");
     string install = ModScripts.Read(typeof(VirageRun).Assembly, "Install-VIrage.ps1") ?? "";
     Check(install.Contains("$releases/latest") && install.Contains($"$minimumVersion = '{VirageRun.MinimumVersion}'") &&
         install.Contains("SHA256SUMS") && !install.Contains("api.github.com") && !install.Contains("$sha256 = '"),
