@@ -59,6 +59,7 @@ anti-cheat can take for a cheat tool.
 
 Measured with the owner's benchmark. **Goal: 40 base FPS.** Older measurements are in the
 [performance report](docs/performance.md).
+Driver: NVIDIA 621.47
 
 ## Build from source
 
