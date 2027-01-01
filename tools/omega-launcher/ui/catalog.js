@@ -80,6 +80,8 @@ const SECTIONS = [
     id: "framegen", title: "Frame generation", icon: "rocket",
     items: [
       { key: "OMEGA_FG_FPS_CAP", label: "Frame generation FPS cap", type: "choice", choices: [["", "Unlimited"], ["60", "60"], ["90", "90"], ["120", "120"], ["144", "144"], ["165", "165"], ["240", "240"]], def: "", help: "Limits displayed FPS while frame generation is active. Applies on restart." },
+      { key: "OMEGA_MFG_UNLOCK", label: "Multi frame generation on RTX 20, 30 and 40", type: "toggle", choices: ["", "1"], def: "", status: "experimental", help: "Loads the community MFG-Unlocker (dashdogy) so DLSS frame generation can go above what these cards allow. Then pick 3x or 4x under Frame generation. NVIDIA cards only; RTX 20 support is experimental. Neural rendering pauses above 2x. Switch it off if the game crashes. Applies at the next start." },
+      // AMD and Intel cards have no switch of Omega's for more than 2x: the row's help says what works today.
     ],
   },
   {

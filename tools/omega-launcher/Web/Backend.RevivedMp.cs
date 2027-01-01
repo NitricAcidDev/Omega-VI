@@ -353,6 +353,7 @@ internal sealed partial class Backend
         }
         start.Environment.Remove("LARP_DLSS_PRESET");
         if (preset is "j" or "k" or "l" or "m") start.Environment["LARP_DLSS_PRESET"] = preset;
+        MfgUnlock.Apply(start, slot, fileValues);
         start.Environment.Remove("LARP_XESS_FG");
         string? frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
         if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" && frames is "2x" or "3x" or "4x")

@@ -587,6 +587,21 @@ if (OperatingSystem.IsWindows())
     }
 }
 
+// The MFG switch names the runner's unlocker only when it is on and the file is there.
+var mfgSlot = Directory.CreateTempSubdirectory("omega-mfg-").FullName;
+var mfgStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
+mfgStart.Environment["LARP_MFG_UNLOCKER"] = "inherited";
+var mfgOn = new Dictionary<string, string> { [MfgUnlock.Key] = "1" };
+MfgUnlock.Apply(mfgStart, mfgSlot, mfgOn);
+Check(!mfgStart.Environment.ContainsKey("LARP_MFG_UNLOCKER"), "MFG switch without the file sets nothing");
+Directory.CreateDirectory(Path.Combine(mfgSlot, "mfg"));
+File.WriteAllText(Path.Combine(mfgSlot, "mfg", "MFGUnlocker.dll"), "");
+MfgUnlock.Apply(mfgStart, mfgSlot, mfgOn);
+Check(mfgStart.Environment["LARP_MFG_UNLOCKER"] == Path.Combine(mfgSlot, "mfg", "MFGUnlocker.dll"), "MFG switch on names the unlocker");
+MfgUnlock.Apply(mfgStart, mfgSlot, new Dictionary<string, string>());
+Check(!mfgStart.Environment.ContainsKey("LARP_MFG_UNLOCKER"), "MFG switch is off by default");
+Directory.Delete(mfgSlot, true);
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

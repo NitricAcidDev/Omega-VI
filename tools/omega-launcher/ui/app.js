@@ -1300,7 +1300,7 @@ const SHORT_GRAPHICS_HELP = {
   auto_resolution: "Lowers the render size where the graphics card cannot hold the target, and raises it again where it can. Upscaler mode is the highest it uses. Changes only at camera cuts, maps, menus and loading screens. Off by default.",
   auto_resolution_target: "What Automatic resolution tries to hold. Raw FPS means rendered frames, without the ones frame generation adds.",
   auto_resolution_lowest: "The lowest upscaler mode it may go down to. Lower gives more FPS and a softer picture.",
-  frame_generation: "Adds generated frames between rendered frames. With DLSS, more than 2x needs an RTX 50 series card.",
+  frame_generation: "Adds generated frames between rendered frames. With DLSS, more than 2x needs an RTX 50 series card, or an RTX 20, 30 or 40 with Multi frame generation switched on below. On AMD, FSR gives 2x; for more, the paid program Lossless Scaling can run over the game in borderless mode, with Omega's frame generation off.",
   frame_generator: "Chooses which technology generates frames. Auto picks a supported option.",
   frame_warp: "Uses Reflex 2 to reduce camera latency on supported hardware.",
   reflex: "Reduces input latency. Boost keeps the GPU clocks higher.",
@@ -1406,7 +1406,7 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_STEADIER_SOUND", "OMEGA_GPU_CRASH_AUTO", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_MFG_UNLOCK", "OMEGA_STEADIER_SOUND", "OMEGA_GPU_CRASH_AUTO", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
   const sections = $("#sections"), tabs = $("#settingsTabs");

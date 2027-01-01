@@ -151,7 +151,7 @@ internal static class VirageRun
             "LARP_NO_MODS", "OMEGA_STORY_MODS_DIR", "OMEGA_CUSTOM_MODS_DIR", "OMEGA_NATIVE_BINDS",
             "OMEGA_PREVIEW_RESTART_REQUEST", "VICTORY_ACH_DIR", "OMEGA_FG_FPS_CAP",
             // These would win over the run's own graphics file.
-            "LARP_FRAME_GENERATION", "LARP_FRAME_RATE", "LARP_FRAME_PACING", "LARP_VSYNC", "LARP_XESS_FG",
+            "LARP_FRAME_GENERATION", "LARP_FRAME_RATE", "LARP_FRAME_PACING", "LARP_VSYNC", "LARP_XESS_FG", "LARP_MFG_UNLOCKER",
         }) env.Remove(name);
         // Test builds turn switches off and on while the game runs, which a benchmark must not see.
         env["OMEGA_PLAY_TEST"] = "0";
