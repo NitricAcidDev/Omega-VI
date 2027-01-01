@@ -83,7 +83,7 @@ contributors, with fixes from many other projects.
 <details>
 <summary>Full credits</summary>
 
-Omega Runner NG, the default runner, is built from [Vodka](https://git.vodka.build/skuza/vodka) by
+Omega Runner NG, the default runner, is built from Vodka by
 skuza-oss and its contributors (GPL-3.0). Its source, with Omega's changes, is in
 [`runner/source`](runner/source). Many of those changes port fixes from other projects: larp and
 LarpCity (larpcity/larp), vodka-rdna and vodka-fw, whiskey, Kerosene and others.
