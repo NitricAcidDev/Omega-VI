@@ -295,6 +295,11 @@ fn switch_about(switch: &Switch) -> String {
     format!("Test switch, for comparing with and without. Changes at once and lasts until the game closes ({}).", switch.variable)
 }
 
+/// How a value of so many choices is drawn: "on" as a switch only where "off" is all there is besides.
+fn value_tone(choices: usize) -> Tone {
+    if choices > 2 { Tone::Choice } else { Tone::Value }
+}
+
 /// Default, off, on, and round again.
 fn next_side(held: Option<bool>, forward: bool) -> Option<bool> {
     match (held, forward) {
@@ -1392,7 +1397,7 @@ fn show_controls(s: &State) {
             spans.push(span(VALUE_AT, "[ Press key... ]", Tone::Later));
             spans.push(span(WHEN_AT, "listening", Tone::Later));
         } else {
-            spans.push(span(VALUE_AT, value, Tone::Value));
+            spans.push(span(VALUE_AT, value, value_tone(control_choice_count(item))));
             spans.push(span(WHEN_AT, when, when_tone));
         }
         spans.push(help(about));
@@ -1502,7 +1507,7 @@ fn show(s: &mut State) {
                 if selected { Band::Selected } else { Band::Plain },
                 vec![
                     span(LABEL_AT, format!("Test: {}", switch.name), if selected { Tone::Heading } else { Tone::Text }),
-                    span(VALUE_AT, switch_text(switch), Tone::Value),
+                    span(VALUE_AT, switch_text(switch), value_tone(3)),
                     span(WHEN_AT, when, tone),
                     help(&switch_about(switch)),
                 ],
@@ -1515,7 +1520,7 @@ fn show(s: &mut State) {
                 if selected { Band::Selected } else { Band::Plain },
                 vec![
                     span(LABEL_AT, item.label, if selected { Tone::Heading } else { Tone::Text }),
-                    span(VALUE_AT, item.text(), Tone::Value),
+                    span(VALUE_AT, item.text(), value_tone(item.choices.len())),
                     span(WHEN_AT, "next start", Tone::Later),
                     help(item.about),
                 ],
@@ -1542,7 +1547,7 @@ fn show(s: &mut State) {
             }
             None => {
                 let value = switch(opt).map_or_else(|| opt.text(opt.wanted), |(on, _)| if on { "on" } else { "off" }.to_owned());
-                spans.push(span(VALUE_AT, value, Tone::Value));
+                spans.push(span(VALUE_AT, value, value_tone(opt.def.choices.len())));
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));
             }
@@ -2086,6 +2091,8 @@ mod tests {
             assert_eq!(sides, if forward { [Some(false), Some(true), None] } else { [Some(true), Some(false), None] });
         }
         assert_eq!(TABS[ADVANCED_PAGE], "Advanced");
+        // "on" and "off" stay choices beside the default, and are not drawn as a switch.
+        assert_eq!((value_tone(2), value_tone(3)), (Tone::Value, Tone::Choice));
     }
 
     #[test]

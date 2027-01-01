@@ -58,7 +58,7 @@ const COUNT: TextStyle = TextStyle::new(Face::Bold, 15.0);
 fn colour(t: &Theme, tone: Tone) -> Rgb {
     match tone {
         Tone::Dim => t.muted,
-        Tone::Later | Tone::Value | Tone::Fixed => t.warn,
+        Tone::Later | Tone::Value | Tone::Choice | Tone::Fixed => t.warn,
         Tone::Now => t.ok,
         _ => t.fg,
     }
