@@ -534,6 +534,7 @@ if (OperatingSystem.IsWindows())
     const string downloads = "/" + StandaloneRelease.Repository + "/releases/download/" + tag + "/";
     foreach (var (name, api, page) in new[]
     {
+        ("Omega-Launcher+Runner.zip", "Omega-Launcher%2BRunner.zip", "Omega-Launcher+Runner.zip"),
         ("Launcher+Runner.zip", "Launcher%2BRunner.zip", "Launcher+Runner.zip"),
         ("Omega-VI-Windows-x64.zip", "Omega-VI-Windows-x64.zip", "Omega-VI-Windows-x64.zip"),
     })

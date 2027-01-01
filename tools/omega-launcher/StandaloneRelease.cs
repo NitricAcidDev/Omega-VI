@@ -12,9 +12,10 @@ internal static class StandaloneRelease
     internal const string Repository = "NitricAcidDev/Omega-VI";
     internal const string RunnerAsset = "Omega-Runner-NG.zip";
     internal const string LauncherAsset = "Omega.Launcher.exe";
-    internal const string BundleAsset = "Launcher+Runner.zip";
-    // The bundle's name up to v1.6.0.
+    internal const string BundleAsset = "Omega-Launcher+Runner.zip";
+    // The bundle's names before: up to v1.6.0, then up to v4.2.0.
     private const string OldBundleAsset = "Omega-VI-Windows-x64.zip";
+    private const string UnprefixedBundleAsset = "Launcher+Runner.zip";
     private const long Limit = 256L * 1024 * 1024;
 
     internal sealed record Asset(Uri Url, long? Size, string Digest);
@@ -42,7 +43,7 @@ internal static class StandaloneRelease
         foreach (var entry in release.GetProperty("assets").EnumerateArray())
         {
             string? name = entry.GetProperty("name").GetString();
-            if (name is not (RunnerAsset or LauncherAsset or BundleAsset or OldBundleAsset or "Omega Launcher.exe" or "Omega-VI-Launcher.exe"))
+            if (name is not (RunnerAsset or LauncherAsset or BundleAsset or OldBundleAsset or UnprefixedBundleAsset or "Omega Launcher.exe" or "Omega-VI-Launcher.exe"))
                 continue;
             string? digest = entry.TryGetProperty("digest", out var value) ? value.GetString() : null;
             if (digest is null || !Regex.IsMatch(digest, @"\Asha256:[0-9a-fA-F]{64}\z")) continue;
@@ -54,7 +55,8 @@ internal static class StandaloneRelease
         }
         return new(tag, assets.GetValueOrDefault(RunnerAsset), assets.GetValueOrDefault(LauncherAsset) ??
             assets.GetValueOrDefault("Omega Launcher.exe") ?? assets.GetValueOrDefault("Omega-VI-Launcher.exe"),
-            assets.GetValueOrDefault(BundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset),
+            assets.GetValueOrDefault(BundleAsset) ??
+            assets.GetValueOrDefault(UnprefixedBundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset),
             nightlyTag is null ? null : NightlyBuild(release));
     }
 
@@ -170,7 +172,7 @@ internal static class StandaloneRelease
     internal static Release ReadWebAssets(string tag, string html)
     {
         if (!ValidTag(tag) && !IsNightlyTag(tag)) throw new InvalidDataException("Invalid release tag.");
-        string[] names = [RunnerAsset, LauncherAsset, BundleAsset, OldBundleAsset, "Omega Launcher.exe", "Omega-VI-Launcher.exe"];
+        string[] names = [RunnerAsset, LauncherAsset, BundleAsset, OldBundleAsset, UnprefixedBundleAsset, "Omega Launcher.exe", "Omega-VI-Launcher.exe"];
         var assets = new Dictionary<string, Asset>(StringComparer.Ordinal);
         var rows = Regex.Matches(html, @"<li\b[^>]*>(.*?)</li>", RegexOptions.Singleline, TimeSpan.FromSeconds(2));
         foreach (Match row in rows)
@@ -192,7 +194,8 @@ internal static class StandaloneRelease
         }
         return new(tag, assets.GetValueOrDefault(RunnerAsset), assets.GetValueOrDefault(LauncherAsset) ??
             assets.GetValueOrDefault("Omega Launcher.exe") ?? assets.GetValueOrDefault("Omega-VI-Launcher.exe"),
-            assets.GetValueOrDefault(BundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset));
+            assets.GetValueOrDefault(BundleAsset) ??
+            assets.GetValueOrDefault(UnprefixedBundleAsset) ?? assets.GetValueOrDefault(OldBundleAsset));
     }
 
     internal static async Task DownloadAsync(HttpClient client, Asset asset, string destination, CancellationToken cancel)

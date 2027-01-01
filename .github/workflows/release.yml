@@ -44,6 +44,6 @@ jobs:
           if ($existing -ccontains $tag) { throw "$tag already exists. Set a higher VersionPrefix first." }
           $notes = "Windows launcher and Runner NG built from commit $($env:GITHUB_SHA). The source of both is in Omega-VI-Source.zip."
           $out = Join-Path $env:RUNNER_TEMP 'omega-release'
-          gh release create $tag (Join-Path $out 'Omega.Launcher.exe') (Join-Path $out 'Omega-Runner-NG.zip') (Join-Path $out 'Launcher+Runner.zip') (Join-Path $out 'Omega-VI-Source.zip') `
+          gh release create $tag (Join-Path $out 'Omega.Launcher.exe') (Join-Path $out 'Omega-Runner-NG.zip') (Join-Path $out 'Omega-Launcher+Runner.zip') (Join-Path $out 'Omega-VI-Source.zip') `
             --draft --target $env:GITHUB_SHA --title "Omega VI $tag" --notes $notes
           if ($LASTEXITCODE) { throw 'Could not create the draft release.' }

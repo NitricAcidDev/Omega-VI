@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       bundle:
-        description: Also hand over Launcher+Runner.zip.
+        description: Also hand over Omega-Launcher+Runner.zip.
         type: boolean
         default: false
     outputs:
@@ -186,7 +186,7 @@ jobs:
         if: inputs.bundle
         with:
           name: omega-bundle-${{ inputs.commit }}
-          path: ${{ runner.temp }}/omega-package/Launcher+Runner.zip
+          path: ${{ runner.temp }}/omega-package/Omega-Launcher+Runner.zip
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
