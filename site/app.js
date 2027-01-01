@@ -78,12 +78,15 @@ const commits = [];
 let nextPage = API + '/commits?sha=Main&per_page=50';
 let filter = 'all';
 
+const BOTS = [[/^claude\b/i, 'Claude', 81847], [/^codex\b/i, 'Codex', 267193182]];
+
 function parse(raw) {
   const [subject, ...rest] = raw.commit.message.split('\n');
   const body = rest.filter((line) => !/^\s*(co-authored-by|signed-off-by|claude-session):/i.test(line))
     .join('\n').replace(/\s*<[^<>\s]+@[^<>\s]+>/g, '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '').trim();
-  // Co-author names only; addresses are never shown.
-  const coauthors = [...new Set(Array.from(raw.commit.message.matchAll(/^co-authored-by:\s*([^<\r\n]+)/gim), (m) => m[1].trim()))];
+  // Co-author names only; addresses are never shown. Assistants go by their GitHub profile.
+  const coauthors = [...new Set(Array.from(raw.commit.message.matchAll(/^co-authored-by:\s*([^<\r\n]+)/gim),
+    (m) => BOTS.find(([match]) => match.test(m[1]))?.[1] || m[1].trim()))];
   const tagged = /^(feat|fix|perf|docs|test|build|chore)(?:\(([^)]+)\))?!?:\s*(.+)$/.exec(subject);
   const launcher = /^launcher:\s*(.+)$/i.exec(subject);
   const c = {
@@ -137,10 +140,12 @@ function entry(c) {
       item.append(more);
     }
   }
+  const face = (src) => src.startsWith('https://avatars.githubusercontent.com/') &&
+    el('img', { src, alt: '', width: 20, height: 20, loading: 'lazy' });
+  const bots = BOTS.filter(([, name]) => c.coauthors.includes(name));
   item.append(el('div', { className: 'who' },
-    c.avatar.startsWith('https://avatars.githubusercontent.com/') && el('img', { src: c.avatar, alt: '', width: 20, height: 20, loading: 'lazy' }),
-    el('span', { textContent: c.author }),
-    c.coauthors.length > 0 && el('span', { textContent: 'with ' + c.coauthors.join(', ') }),
+    el('span', { className: 'faces' }, face(c.avatar), ...bots.map(([, , id]) => face(`https://avatars.githubusercontent.com/u/${id}?s=40`))),
+    el('span', { textContent: [c.author, ...c.coauthors].join(' and ') }),
     el('time', { dateTime: c.date, title: day(c.date), textContent: '· ' + ago(c.date) })));
   return item;
 }

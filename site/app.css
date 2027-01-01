@@ -87,7 +87,9 @@ pre { font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere
 pre.clip { max-height: 128px; overflow: hidden; }
 .expand { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 0; margin: 0 0 8px; cursor: pointer; display: block; }
 .who { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; color: var(--faint); }
+.faces { display: flex; }
 .who img { border-radius: 50%; }
+.who img + img { margin-left: -5px; box-shadow: 0 0 0 2px var(--solid); }
 
 @media (max-width: 860px) {
   .two, .three { grid-template-columns: minmax(0, 1fr); }
