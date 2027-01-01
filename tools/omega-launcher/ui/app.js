@@ -1000,7 +1000,7 @@ function buildPreviewGraphics() {
   const quality = $("#previewQuality");
   const qualityLabels = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra", max: "Max" };
   const choiceLabel = value => {
-    const technical = { dlss: "DLSS", fsr: "FSR", xess: "XeSS", taa: "TAA", rcas: "RCAS", cas: "CAS", dlaa: "DLAA" };
+    const technical = { dlss: "DLSS", fsr: "FSR", xess: "XeSS", taa: "TAA", rcas: "RCAS", cas: "CAS" };
     return technical[value] || qualityLabels[value] ||
       value.replace(/^(\d+)x(\d+)$/, "$1 × $2").replace(/^\d+x$/, count => count.replace("x", "×"))
         .replace(/^[a-z]/, letter => letter.toUpperCase());
@@ -1109,7 +1109,7 @@ function buildPreviewGraphics() {
     const size = /^(\d+)x(\d+)$/.exec(effective("resolution") || "");
     const backend = effective("upscaler");
     const dlss = backend === "dlss" || (backend?.startsWith("DLSS where") && state.enabled.dlss);
-    const label = mode === "native" && dlss ? "DLAA" : choiceLabel(mode);
+    const label = mode === "native" && dlss && state.nvidia ? "Native (DLAA)" : choiceLabel(mode);
     if (!size || backend === "off" || !backend || !Object.hasOwn(modeScales, mode)) return label;
     const unit = mode === "native" && dlss ? 1 : 16;
     const side = output => Math.min(Math.floor(output / unit), Math.round(output * Math.fround(modeScales[mode]) / unit)) * unit;

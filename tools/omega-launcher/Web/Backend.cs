@@ -737,6 +737,7 @@ internal sealed partial class Backend
             setup = SetupState(previewRunner),
             proMode = ProActive,
             videoMemoryGb = Math.Round(VideoCard().MemoryGb, 1),
+            nvidia = VideoCard().Nvidia,
             gameValid = game is not null,
             gameDirectory,
             playerProfiles = new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
@@ -1111,7 +1112,9 @@ internal sealed partial class Backend
             {
                 $"{console} · {PresetLabels[preset]}" + (aspect.Length > 0 ? $" · {aspect}" : ""),
                 "30 FPS target",
-                useDlss ? $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(p.Dlss == "dlaa" ? "DLAA" : p.Dlss)}" : "Game upscaling",
+                !useDlss ? "Game upscaling"
+                    : p.Dlss == "dlaa" ? VideoCard().Nvidia ? "Native (DLAA)" : "Native"
+                    : $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(p.Dlss)}",
                 "Frame Generation off", "Automatic VRAM budget and all texture levels",
             };
             return new

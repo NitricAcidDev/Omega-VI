@@ -164,6 +164,7 @@ pub mod streamed;
 pub mod tablefill;
 mod vendor;
 pub use vendor::{TranslationFixture, TranslationProfile, runs_under_wine, stand_in_for};
+pub use vendor::nvidia as host_on_nvidia;
 mod vmcalls;
 mod watch;
 pub mod wcheap;

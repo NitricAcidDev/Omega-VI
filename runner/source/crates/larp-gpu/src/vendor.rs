@@ -503,7 +503,7 @@ pub(crate) fn policy() -> &'static HostPolicy {
 }
 
 /// For wording only: the host device is on an NVIDIA GPU.
-pub(crate) fn nvidia() -> bool {
+pub fn nvidia() -> bool {
     policy().vendor == Vendor::Nvidia
 }
 
