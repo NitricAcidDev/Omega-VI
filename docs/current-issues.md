@@ -29,14 +29,16 @@ The API layout was checked against Kerosene's ABI 1.3 header and the shot maths 
 launcher tests, then check Ctrl+Shift+B from a free camera, clipboard text, Story/Sandbox
 switching and a replay with current settings and with a preset.
 
-## Graphics test scenes (31 December)
+## Graphics test scenes (1 January)
 
 `runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet
 floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page.
 VIrage's direct boot runs no game script. ViceHook reports “still no script tick”, so the plugin never
 starts there. `--test-scene` and scene A/B tests now use a throwaway Sandbox and the plugin's camera
 (`OMEGA_TEST_SCENE_BENCH=0`). The launcher watches `scene.txt` and reads base FPS and frame time from
-`game-stderr.log` after placement. This path still needs a build and an in-game check.
+`game-stderr.log` after placement. On 1 January all four scenes reported `ready` with no missing
+props, but the pictures showed the balcony on Starfish Island. Check the camera next. The game
+may be ignoring the scene camera or placing it elsewhere.
 Two parts come with the next runner update: saving the pictures an A/B test scores (`OMEGA_SHOTS_FILE`),
 without which a test gives FPS only, and the switches some tests compare (`OMEGA_REFLECTION_DOTS`,
 `OMEGA_RAW_GAME_FILTER`, `OMEGA_RR_LIGHT_LINES`, `OMEGA_SUN_LOW_UP`, `OMEGA_SUN_ROOMS`, `OMEGA_WATER_STEADY`), which do nothing until then.
@@ -180,6 +182,11 @@ A lone ray flashes, and spreading it over 9x9 for one frame makes a moving patch
 (up to 16 frames of weight). `OMEGA_REFLECTION_GLOW=0` restores dots alone, also the fallback
 without depth or trace motion. Check the still and turning floor tests, GPU time, night lamps
 and a sunny doorway. Frames with no hits reduce the share and may still let spikes through.
+
+In the daytime house comparison, glow left steady white patches on the lower-left floorboards
+where own rays, dots and the game filter showed dim yellow window light. The plain 9x9 mean
+gave bright rays too much weight. Glow now shares the dots weighting and second-stage recovery
+before storing history. Recheck the same window after the floor tests.
 
 ## Sparkling dots in glossy floors (31 December)
 

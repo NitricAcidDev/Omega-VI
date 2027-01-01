@@ -1,5 +1,5 @@
 use super::*;
-use energy::tests::{EnergyTextures, Fixture, READ, bytes_u32, packed, r11g11b10_power, red};
+use energy::tests::{EnergyTextures, Fixture, READ, Readback, bytes_u32, packed, r11g11b10_power, red};
 use energy::{Constants, PACKING, Params};
 
 const UAV: D3D12_RESOURCE_STATES = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
@@ -87,6 +87,12 @@ fn bindings(t: &EnergyTextures, size: [u32; 2]) -> ([ReadView<'_>; 6], [WriteVie
     .unwrap()
 }
 
+fn mean_red(image: &Readback) -> f32 {
+    let pixels = image.u32_words();
+    let count = pixels.len() as f32;
+    pixels.into_iter().map(red).sum::<f32>() / count
+}
+
 #[test]
 fn rrraw_glow_still_floor_mirror_cut_and_fade() {
     let mut f = Fixture::new();
@@ -118,6 +124,10 @@ fn rrraw_glow_still_floor_mirror_cut_and_fade() {
         show(&mut f, if frame % 2 == 0 { &bright } else { &shifted }, frame, 0);
     }
     let settled = f.read(&bright.targets[0], 4, UAV);
+    let dots = f.pass(energy::ROOT, &format!("{}{PACKING}", energy::DOTS), energy::SOURCE);
+    let (reads, writes, words) = bindings(&bright, size);
+    f.dispatch(&dots, &reads, &writes, &words, groups(size, 16), OutputState::Uav);
+    let reference = f.read(&bright.targets[0], 4, UAV);
     show(&mut f, &dark, 17, 0);
     let first = f.read(&dark.targets[0], 4, UAV);
     for frame in 18..=64 {
@@ -137,7 +147,8 @@ fn rrraw_glow_still_floor_mirror_cut_and_fade() {
     assert!(cut.u32_words().into_iter().all(|v| red(v) == 0.0));
     let light: Vec<_> = settled.u32_words().into_iter().map(red).collect();
     let mean = light.iter().sum::<f32>() / light.len() as f32;
-    assert!((mean / 1.31 - 1.0).abs() < 0.05, "settled mean {mean}");
+    let expected = mean_red(&reference);
+    assert!((mean / expected - 1.0).abs() < 0.05, "settled mean {mean}, dots {expected}");
     for (i, &c) in light.iter().enumerate() {
         let (x, y) = (i % 100, i / 100);
         let mut sum = 0.0;
@@ -154,6 +165,38 @@ fn rrraw_glow_still_floor_mirror_cut_and_fade() {
     }
     assert!(first.u32_words().into_iter().any(|v| red(v) > 0.5));
     assert!(faded.u32_words().into_iter().zip(light).all(|(v, c)| red(v) < c * 0.05));
+}
+
+#[test]
+fn rrraw_glow_keeps_rare_window_hits_dim() {
+    let mut f = Fixture::new();
+    let size = [80, 80];
+    let floor = Floor::new(&mut f, size);
+    let gather = f.pass(energy::COUNTS_ROOT, gather_helpers(), energy::SOURCE);
+    let resolve = f.pass(ROOT, PACKING, SOURCE);
+    let dots = f.pass(energy::ROOT, &format!("{}{PACKING}", energy::DOTS), energy::SOURCE);
+    let mut kept = Kept::new(&f.device, size).unwrap();
+    // 200 = 2^7 * (1 + 36/64). Blue has one fewer mantissa bit.
+    let window = r11g11b10_power(7) | 36 | (36 << 11) | (18 << 22);
+    let rays = [1, 2].map(|hit| {
+        let colors: Vec<_> = (0..80 * 80)
+            .map(|i| if i % 5 == hit && i / 80 % 4 == 2 { window } else { r11g11b10_power(0) })
+            .collect();
+        EnergyTextures::grid(&mut f, size, &colors, &vec![0; colors.len()], &vec![0.35; colors.len()])
+    });
+    let mut reference = Vec::new();
+    for frame in 1..=16 {
+        let t = &rays[frame as usize % 2];
+        let (reads, writes, words) = bindings(t, size);
+        f.dispatch(&dots, &reads, &writes, &words, groups(size, 16), OutputState::Uav);
+        reference.push(f.read(&t.targets[0], 4, UAV));
+        dispatch(&mut f, [&gather, &resolve], &mut kept, frame, 0, floor.view(), reads, writes, words);
+    }
+    let settled = f.read(&rays[0].targets[0], 4, UAV);
+    f.run();
+    let expected = reference.iter().map(mean_red).sum::<f32>() / 16.0;
+    let glow = mean_red(&settled);
+    assert!(glow <= 1.15 * expected, "settled mean {glow}, dots {expected}");
 }
 
 #[test]

@@ -1654,11 +1654,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
             if (wide > 0.0) {
                 uint2 c = tile_rgb[ny * 32u + nx];
                 float4 tap = float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), 1.0);
-#ifdef RR_GLOW
-                mean += tap;
-#else
                 mean += tap / (1.0 + s1 * tile_yr[ny * 32u + nx].x);
-#endif
             }
 #endif
         }
@@ -1677,13 +1673,12 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     // How much of the light around is in lone pixels.
     float share = dots.y > 0.0 ? smoothstep(0.04, 0.16, dots.x / dots.y) : 0.0;
 #ifdef RR_GLOW
-    // Keep scene light independent of the exposure and ray rate used to show this frame.
-    neighbourhood[dtid.xy] = mean.a > 0.0 ? float4(mean.rgb / mean.a, share) : float4(0, 0, 0, -1);
+    float4 history = float4(0, 0, 0, -1);
 #else
     wide *= share;
 #endif
 #endif
-#if defined(RR_MEAN) && !defined(RR_GLOW)
+#ifdef RR_MEAN
     if (wide > 0.0 && mean.a > 0.0 && sum_w2 > 0.0) {
         float3 m = mean.rgb / mean.a;
         // Reconstruct the second-stage weighted luminance using
@@ -1691,12 +1686,20 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         float y = s2 * dot(m, LUMA);
         if (y > 0.001)
             m *= (cnt_w2 - sum_w2) / (sum_w2 * y);
+#ifdef RR_GLOW
+        // Keep scene light independent of this frame's exposure and ray rate.
+        history = float4(m, share);
+#else
         m *= out_mul * rate_scale;
 #ifdef RR_BLEND_UNIT
         m = lerp(m, weighted, unit_factor_blend);
 #endif
         result = lerp(result, m, wide);
+#endif
     }
+#ifdef RR_GLOW
+    neighbourhood[dtid.xy] = history;
+#endif
 #endif
     store_sample(dtid.xy, result);
 }

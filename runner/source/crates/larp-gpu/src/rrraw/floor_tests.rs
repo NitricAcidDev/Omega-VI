@@ -746,7 +746,7 @@ fn rrraw_the_floor_through_ray_reconstruction() {
                 if name == "own" {
                     own_light.insert(strip, ratio);
                 } else if name == "glow" {
-                    glow_ok &= ratio <= 1.12 && (ratio >= 0.88 || ratio >= own_light[&strip] * 0.95);
+                    glow_ok &= ratio <= 1.12 && (ratio >= 0.88 || ratio >= own_light[&strip] * 0.85);
                 }
             }
         }
