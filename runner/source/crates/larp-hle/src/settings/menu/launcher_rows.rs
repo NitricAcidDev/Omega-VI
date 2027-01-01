@@ -45,6 +45,8 @@ pub(super) const ROWS: &[Row] = &[
         &[("", "Off"), ("0.3", "Low"), ("0.6", "Medium"), ("0.9", "High")]),
     row("OMEGA_VRAM_BUDGET_MB", 11, "Video memory limit", "", "",
         &[("", "Auto"), ("4096", "4 GB"), ("6144", "6 GB"), ("8192", "8 GB"), ("10240", "10 GB"), ("12288", "12 GB")]),
+    row("OMEGA_MFG_UNLOCK", 5, "Multi frame generation on RTX 20, 30 and 40", "Loads the experimental MFG-Unlocker at the next start for 3x or 4x DLSS frame generation. Neural rendering pauses above 2x. Switch it off if the game crashes.", "",
+        &[("", "off"), ("1", "on")]),
     row("OMEGA_FG_FPS_CAP", 5, "Frame generation FPS cap", "Limits displayed FPS while frame generation is active. Applies on restart.", "",
         &[("", "Unlimited"), ("60", "60"), ("90", "90"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")]),
     row("OMEGA_ENV_LARP_GAME_LANGUAGE", 7, "Game language", "Changes game text and subtitles at the next launch.", "",
