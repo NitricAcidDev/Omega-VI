@@ -77,7 +77,7 @@ contributing, read [AGENTS.md](AGENTS.md).
 
 ## Credits
 
-Omega Runner NG is built from [Vodka](https://git.vodka.build/skuza/vodka) by skuza-oss and its
+Omega Runner NG is built from Vodka by skuza-oss and its
 contributors, with fixes from many other projects.
 
 <details>
