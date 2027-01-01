@@ -36,6 +36,7 @@ More FPS and less RAM and VRAM with no loss of visual quality: the Series X prof
 ## Commits
 
 - Commit to `Main` with no pull requests; use a separate branch or worktree for concurrent edits. Fetch before you start and before you push, and check `git status` and `git worktree list`. If the remote moved, review and integrate it. Never rewrite pushed commits.
+- Tag every commit subject `type(scope): summary`, with type `feat`, `fix`, `perf`, `docs`, `test`, `build` or `chore` and a short area as scope (`gpu`, `launcher`, `runner`, `site`, ...). The website sorts commits by these tags; see [the design notes](design.md#commit-tags).
 - One coherent change per commit. Stage explicit paths: several agents share the checkout, so never `git commit -a` or a bare `git stash`. Use the configured git identity and end the message with your own co-author line.
 - Run `cargo run -q --offline -p xtask -- policy --staged` before each commit. CI runs it too, and its allowlist rejects new file types.
 - Do not push a runner change that has not been built and at least run in a short test. Give every experimental behaviour an off switch.

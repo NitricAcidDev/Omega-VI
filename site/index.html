@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://avatars.githubusercontent.com; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Omega VI runs the Xbox Series build of the game natively on a Windows PC, with Direct3D 12, hardware ray tracing and NVIDIA DLSS.">
+<title>Omega VI</title>
+<link rel="icon" href="omega.png">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><i class="glow g1"></i><i class="glow g2"></i><i class="glow g3"></i></div>
+
+<header class="bar">
+  <a class="mark" href="#top"><img src="omega.png" alt="" width="36" height="36"><span>Omega <b>VI</b></span></a>
+  <nav>
+    <a href="#downloads">Downloads</a>
+    <a href="#start">Quick start</a>
+    <a href="#commits">Commits</a>
+    <a href="https://github.com/NitricAcidDev/Omega-VI">GitHub</a>
+    <a href="https://fluxer.gg/q8FDrM1F">Fluxer</a>
+    <a href="https://ko-fi.com/nitricacid17">Ko-fi</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <img src="omega.png" alt="Omega VI logo" width="168" height="168">
+    <div>
+      <h1>The Xbox Series build, running natively on Windows</h1>
+      <p class="lead">Direct3D 12, hardware ray tracing and NVIDIA DLSS. One launcher installs, updates and starts everything.</p>
+      <p class="actions">
+        <a class="btn primary" id="hero-download" href="https://github.com/NitricAcidDev/Omega-VI/releases/latest">Download the launcher</a>
+        <a class="btn" href="https://github.com/NitricAcidDev/Omega-VI">View the source</a>
+      </p>
+      <p class="small faint">No game files, code or assets are included. You need your own copy of the game.</p>
+    </div>
+  </section>
+
+  <section id="downloads">
+    <h2>Downloads</h2>
+    <p class="muted">Read live from GitHub releases.</p>
+    <div class="two">
+      <article class="card" id="stable"><h3>Latest Stable</h3><p class="muted">Loading…</p></article>
+      <article class="card nightly" id="nightly"><h3>Latest Nightly</h3><p class="muted">Loading…</p></article>
+    </div>
+  </section>
+
+  <section id="start">
+    <h2>Quick start</h2>
+    <div class="two">
+      <article class="card">
+        <ol>
+          <li>Download <b>Omega.Launcher.exe</b> from the latest release.</li>
+          <li>Select <b>Set up runner</b> and choose your complete Xbox game folder.</li>
+          <li>Run <b>Warm-up → Start warm-up</b> to prepare shaders, also before benchmarking.</li>
+          <li>Select <b>Launch</b> on Home.</li>
+        </ol>
+        <p class="small muted">In game, <kbd>F1</kbd> opens the menu, <kbd>F2</kbd> edits the keys, <kbd>F3</kbd> cycles the performance overlay and <kbd>F11</kbd> toggles borderless fullscreen.</p>
+      </article>
+      <article class="card">
+        <h3>You need</h3>
+        <ul>
+          <li>Windows x64 and an AVX2 CPU</li>
+          <li>A Direct3D 12 GPU with shader model 6.6 and mesh shaders</li>
+          <li>Best on GeForce RTX 50; should work on most NVIDIA and AMD GPUs</li>
+        </ul>
+        <p class="note">Close games with kernel anti-cheat before you start Omega VI. The runner patches a game executable and feeds it input, which anti-cheat can take for a cheat tool.</p>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="why">
+    <h2 id="why">Why Omega VI</h2>
+    <div class="three">
+      <article class="card"><h3>Native keyboard and mouse</h3><p>A binding per action, 1:1 mouse camera, the phone by touch and prompts that show your key. Xbox and DualSense controllers work too.</p></article>
+      <article class="card"><h3>Sharper reflections</h3><p>Raw ray-traced reflections with Ray Reconstruction and Omega's own tuning, on RTX cards.</p></article>
+      <article class="card"><h3>Frame rate without cuts</h3><p>Performance work aims to keep the Series X picture, with shaders warmed up before you play.</p></article>
+      <article class="card"><h3>Multi frame generation</h3><p>An optional switch for RTX 20, 30 and 40, off by default.</p></article>
+      <article class="card"><h3>Repeatable benchmark</h3><p>Fixed routes, powered by VIrage.</p></article>
+      <article class="card"><h3>Goal: 40 base FPS</h3><p>Measured with the project's own benchmark. Current numbers are in the <a href="https://github.com/NitricAcidDev/Omega-VI/blob/Main/docs/performance.md">performance report</a>.</p></article>
+    </div>
+  </section>
+
+  <section id="commits">
+    <h2>Every commit</h2>
+    <p class="muted">Live from <a href="https://github.com/NitricAcidDev/Omega-VI/commits/Main">NitricAcidDev/Omega-VI</a>, newest first.</p>
+    <div class="card">
+      <div class="tools">
+        <div class="filters" role="group" aria-label="Filter commits">
+          <button type="button" data-filter="all" aria-pressed="true">All</button>
+          <button type="button" data-filter="features" aria-pressed="false">Features</button>
+          <button type="button" data-filter="fixes" aria-pressed="false">Fixes &amp; Perf</button>
+          <button type="button" data-filter="gpu" aria-pressed="false">GPU &amp; Shaders</button>
+          <button type="button" data-filter="launcher" aria-pressed="false">Launcher</button>
+        </div>
+        <input id="search" type="search" placeholder="Search loaded commits…  ( / )" aria-label="Search loaded commits">
+      </div>
+      <p class="small faint" id="count" role="status">Loading commits…</p>
+      <ol id="list"></ol>
+      <button type="button" class="btn" id="more" hidden>Load more</button>
+    </div>
+  </section>
+</main>
+
+<footer>Omega VI is not affiliated with or endorsed by the game's developer or publisher. <a href="https://github.com/NitricAcidDev/Omega-VI/blob/Main/LICENSE">Licence</a></footer>
+<noscript><p>Releases and commits need JavaScript. See them on <a href="https://github.com/NitricAcidDev/Omega-VI">GitHub</a>.</p></noscript>
+</body>
+</html>

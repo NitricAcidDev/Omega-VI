@@ -10,6 +10,7 @@ lists what still differs.
 **No game files, code or assets are included.** You need your own copy of the game. Omega VI is
 not affiliated with or endorsed by the game's developer or publisher.
 
+[Website](https://nitricaciddev.github.io/Omega-VI/) ·
 [PortWatch VI listing](https://portwatch-vi.xyz/lab/#builds:~:text=Endorse-,Omega%2DVI,-NitricAcidDev/Omega%2DVI) (report benchmarks if you like it) ·
 [Fluxer community](https://fluxer.gg/q8FDrM1F) ·
 [Ko-fi](https://ko-fi.com/nitricacid17)
