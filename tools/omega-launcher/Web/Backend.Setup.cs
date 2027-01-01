@@ -240,7 +240,8 @@ internal sealed partial class Backend
         {
             runnerInstallText = "Repair needed. " + error.Message;
             return new { confirm = new { title = "Repair the runner", text = runnerInstallText +
-                "\nDownload and reinstall the runner for this update channel?",
+                "\nDownload and reinstall the runner for this update channel? This replaces the installed runner " +
+                "(" + Path.GetFileName(Path.GetDirectoryName(runner)) + "), including one built on this PC.",
                 yes = "Repair", no = "Cancel", cmd = "setupRunner", args = new { repair = true } } };
         }
         finally

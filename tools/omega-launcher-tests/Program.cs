@@ -716,6 +716,11 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
     Check(bench.Environment["LARP_RESOLUTION"] == "1920x1080" && bench.Environment["OMEGA_SUN_LOW_UP"] == "0" &&
         bench.Environment["OMEGA_SUN_SHADOWS"] == "0" && bench.Environment["OMEGA_LIVE_SWITCHES"] == "0" &&
         bench.Environment["OMEGA_PLAY_TEST"] == "0", "nothing raises Series S shadows or switches during the run");
+    var tools = new DirectoryInfo(AppContext.BaseDirectory);
+    while (tools is not null && !File.Exists(Path.Combine(tools.FullName, "omega-launcher", "ui", "index.html")))
+        tools = tools.Parent;
+    string page = File.ReadAllText(Path.Combine(tools!.FullName, "omega-launcher", "ui", "index.html"));
+    Check(page.Contains("<div class=\"card setup-card\" id=\"setupRunner\">"), "Setup & Updates shows the runner card");
     string install = ModScripts.Read(typeof(VirageRun).Assembly, "Install-VIrage.ps1") ?? "";
     Check(install.Contains("$releases/latest") && install.Contains($"$minimumVersion = '{VirageRun.MinimumVersion}'") &&
         install.Contains("SHA256SUMS") && !install.Contains("api.github.com") && !install.Contains("$sha256 = '"),
