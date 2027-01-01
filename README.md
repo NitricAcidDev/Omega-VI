@@ -17,7 +17,7 @@ not affiliated with or endorsed by the game's developer or publisher.
 ## Quick start
 
 You need Windows x64, an AVX2 CPU and a Direct3D 12 GPU with shader model 6.6 and mesh shaders.
-Omega VI targets NVIDIA GeForce RTX 50 series cards.
+Omega VI works best on NVIDIA GeForce RTX 50 series cards but should work on most NVIDIA and AMD GPU's.
 
 1. Download **Omega.Launcher.exe** from the [latest release](https://github.com/NitricAcidDev/Omega-VI/releases/latest).
 2. Select **Set up runner** and choose your complete Xbox game folder.
