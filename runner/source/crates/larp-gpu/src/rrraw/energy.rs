@@ -1664,6 +1664,10 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 "#;
 
 #[cfg(test)]
+#[path = "floor_tests.rs"]
+mod floor_tests;
+
+#[cfg(test)]
 pub(super) mod tests {
     use std::time::{Duration, Instant};
 
