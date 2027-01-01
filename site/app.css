@@ -86,7 +86,7 @@ footer { padding: 24px 0 40px; border-top: 1px solid var(--line); color: var(--f
 pre { font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--input); border-left: 2px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 0 0 8px; color: var(--muted); }
 pre.clip { max-height: 128px; overflow: hidden; }
 .expand { font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0; padding: 0; margin: 0 0 8px; cursor: pointer; display: block; }
-.who { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--faint); }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 13px; color: var(--faint); }
 .who img { border-radius: 50%; }
 
 @media (max-width: 860px) {

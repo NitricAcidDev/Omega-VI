@@ -82,6 +82,8 @@ function parse(raw) {
   const [subject, ...rest] = raw.commit.message.split('\n');
   const body = rest.filter((line) => !/^\s*(co-authored-by|signed-off-by|claude-session):/i.test(line))
     .join('\n').replace(/\s*<[^<>\s]+@[^<>\s]+>/g, '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '').trim();
+  // Co-author names only; addresses are never shown.
+  const coauthors = [...new Set(Array.from(raw.commit.message.matchAll(/^co-authored-by:\s*([^<\r\n]+)/gim), (m) => m[1].trim()))];
   const tagged = /^(feat|fix|perf|docs|test|build|chore)(?:\(([^)]+)\))?!?:\s*(.+)$/.exec(subject);
   const launcher = /^launcher:\s*(.+)$/i.exec(subject);
   const c = {
@@ -89,13 +91,14 @@ function parse(raw) {
     scope: tagged ? tagged[2] || '' : launcher ? 'launcher' : '',
     title: tagged ? tagged[3] : launcher ? launcher[1] : subject,
     body,
+    coauthors,
     sha: raw.sha,
     url: raw.html_url,
     date: raw.commit.author.date,
     author: raw.author ? raw.author.login : raw.commit.author.name,
     avatar: raw.author ? raw.author.avatar_url : '',
   };
-  c.text = `${subject}\n${body}\n${c.sha}`.toLowerCase();
+  c.text = `${subject}\n${body}\n${coauthors.join('\n')}\n${c.sha}`.toLowerCase();
   return c;
 }
 
@@ -137,6 +140,7 @@ function entry(c) {
   item.append(el('div', { className: 'who' },
     c.avatar.startsWith('https://avatars.githubusercontent.com/') && el('img', { src: c.avatar, alt: '', width: 20, height: 20, loading: 'lazy' }),
     el('span', { textContent: c.author }),
+    c.coauthors.length > 0 && el('span', { textContent: 'with ' + c.coauthors.join(', ') }),
     el('time', { dateTime: c.date, title: day(c.date), textContent: '· ' + ago(c.date) })));
   return item;
 }
