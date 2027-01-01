@@ -5,6 +5,31 @@ namespace OmegaLauncher.Web;
 /// Launch-time runner settings selected in the launcher.
 internal static class RunnerEnvironment
 {
+    // Only sizes in the runner's resolution picker. Leave ordinary displays on the title's default.
+    internal static string WideOutput((int Width, int Height)? monitor)
+    {
+        if (monitor is not { } size || size.Width <= 0 || size.Height <= 0) return "";
+        double aspect = (double)size.Width / size.Height;
+        if (aspect < 2.2) return "";
+        if (aspect >= 3.4) return size.Height >= 1440 ? "5120x1440" : "3840x1080";
+        return size.Height switch
+        {
+            >= 2160 => "5120x2160",
+            >= 1600 => "3840x1600",
+            >= 1440 => "3440x1440",
+            _ => "2560x1080",
+        };
+    }
+
+    internal static string OutputResolution(string selected, string[] choices, bool fillWideScreens,
+        Func<(int Width, int Height)?> gameMonitor, bool benchmark = false)
+    {
+        // Custom and A/B benchmarks inherit the picker verbatim. PortWatch sets its own size later.
+        if (selected.Length != 0 || !fillWideScreens || benchmark) return selected;
+        string wide = WideOutput(gameMonitor());
+        return choices.Contains(wide, StringComparer.Ordinal) ? wide : "";
+    }
+
     internal static bool IsDisplay(string display) =>
         display == "primary" ||
         (display.Length is > 11 and <= 128 && !display.Any(char.IsControl) &&

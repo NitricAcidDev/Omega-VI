@@ -556,6 +556,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
         | Target::StatsTransparency
+        | Target::StatsInBar
         | Target::Controller(_)
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
@@ -677,6 +678,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         // Borderless fullscreen by default unless windowed is chosen.
         Target::DisplayMode => larp_gpu::ask_display_mode(value.is_none_or(|v| v >= 0.5)),
         Target::StatsTransparency => larp_gpu::overlay::set_stats_transparency(value.map(|percent| percent as u8)),
+        Target::StatsInBar => larp_gpu::overlay::perf::set_stats_in_bar(value != Some(0.0)),
         Target::Hdr => larp_gpu::hdr::ask_hdr(value.is_some_and(|v| v >= 0.5)),
         Target::Vsync => larp_gpu::ask_vsync(value.map(|v| v >= 0.5)),
         Target::DiscordPresence => crate::discord::ask(value.map(|v| v >= 0.5)),
@@ -785,6 +787,7 @@ fn ours_status(def: &Setting) -> String {
         | Target::DrawScale
         | Target::PanelScale
         | Target::StatsTransparency
+        | Target::StatsInBar
         | Target::PerfOverlay
         | Target::PanelKey(_)
         | Target::Controller(_)
@@ -1416,6 +1419,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::StatsTransparency
+            | Target::StatsInBar
             | Target::Hdr
             | Target::Vsync
             | Target::DiscordPresence
@@ -1486,6 +1490,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::StatsTransparency
+            | Target::StatsInBar
             | Target::Hdr
             | Target::Vsync
             | Target::DiscordPresence

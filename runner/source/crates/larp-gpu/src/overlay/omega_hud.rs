@@ -209,7 +209,7 @@ pub(super) fn is_compact(panel: &Panel) -> bool {
 pub(super) const COMPACT_SOLID: f32 = 0.35;
 
 /// "34 FPS", and the rate with frame generation while it runs, in one line.
-fn compact(panel: &Panel, width: u32, height: u32) -> Option<Card> {
+fn compact(panel: &Panel, width: u32, height: u32, minimum: f32) -> Option<Card> {
     const HIGH: f32 = 26.0;
     const EDGE: f32 = 8.0;
     let t = theme();
@@ -226,12 +226,7 @@ fn compact(panel: &Panel, width: u32, height: u32) -> Option<Card> {
         wide += 9.0 + measure("FG", unit) + 4.0 + room(shown);
     }
     let size = Size::new(wide.ceil(), HIGH);
-    let scale = (ui_scale(height) as f32 / 100.0)
-        .min(width as f32 / (size.width + 2.0 * INSET))
-        .min(height as f32 / (size.height + 2.0 * INSET));
-    if scale < 0.5 {
-        return None;
-    }
+    let scale = fit_scale(size, width, height, minimum)?;
     let mut c = Canvas::new(size, scale, t.bg);
     let middle = HIGH / 2.0;
     let x = left(&mut c, EDGE, middle, rate, number, t.fg) + 4.0;
@@ -244,14 +239,9 @@ fn compact(panel: &Panel, width: u32, height: u32) -> Option<Card> {
 }
 
 /// The full card: `larp_overlay`'s panel in Omega's colours, under Omega's mark.
-fn full(view: &PerfView, width: u32, height: u32) -> Option<Card> {
+fn full(view: &PerfView, width: u32, height: u32, minimum: f32) -> Option<Card> {
     let size = view.size();
-    let scale = (ui_scale(height) as f32 / 100.0)
-        .min(width as f32 / (size.width + 2.0 * INSET))
-        .min(height as f32 / (size.height + 2.0 * INSET));
-    if scale < 0.5 {
-        return None;
-    }
+    let scale = fit_scale(size, width, height, minimum)?;
     let px = |v: f32| (v * scale).round() as u32;
     let mut card = rounded(view.draw(&theme(), scale), scale, CORNER, px(INSET));
     // Over the room the header leaves before the name.
@@ -262,21 +252,27 @@ fn full(view: &PerfView, width: u32, height: u32) -> Option<Card> {
 /// The card for `panel` on a `width` x `height` output; `None` where it would
 /// not be readable.
 pub(super) fn draw(panel: &Panel, width: u32, height: u32) -> Option<Card> {
+    draw_at_least(panel, width, height, 0.5)
+}
+
+fn fit_scale(size: Size, width: u32, height: u32, minimum: f32) -> Option<f32> {
+    let scale = (ui_scale(height) as f32 / 100.0)
+        .min(width as f32 / (size.width + 2.0 * INSET))
+        .min(height as f32 / (size.height + 2.0 * INSET));
+    (scale >= minimum).then_some(scale)
+}
+
+pub(super) fn draw_at_least(panel: &Panel, width: u32, height: u32, minimum: f32) -> Option<Card> {
     if let [Row { band: Band::Card(view), .. }] = panel.rows.as_slice() {
-        return full(view, width, height);
+        return full(view, width, height, minimum);
     }
     if is_compact(panel) {
-        return compact(panel, width, height);
+        return compact(panel, width, height, minimum);
     }
     let t = theme();
     let stack = lay_out(panel, &t);
     let size = Size::new(SHORT, stack.height + 12.0);
-    let scale = (ui_scale(height) as f32 / 100.0)
-        .min(width as f32 / (size.width + 2.0 * INSET))
-        .min(height as f32 / (size.height + 2.0 * INSET));
-    if scale < 0.5 {
-        return None;
-    }
+    let scale = fit_scale(size, width, height, minimum)?;
     let mut c = Canvas::new(size, scale, t.bg);
     let build = panel
         .rows
@@ -321,6 +317,8 @@ mod tests {
         };
         let card = draw(&panel, 1920, 1080).expect("fits");
         assert!(card.picture.width < 220 && card.picture.height < 50);
+        assert!(super::super::side_bar::draw(&panel, (440, 1440)).is_some());
+        assert!(super::super::side_bar::draw(&panel, (20, 1440)).is_none());
         preview(&card, "compact.ppm");
     }
 
@@ -382,6 +380,10 @@ mod tests {
             assert!(card.picture.height + 2 * card.inset <= 1080);
             assert!(card.round[0] > 0);
             assert!(draw(&panel, 120, 60).is_none());
+            // 16:9 in 2560x1080 leaves 320 px per side. The usual 117%
+            // card needs to shrink. A 200 px bar would make its text too small.
+            assert!(super::super::side_bar::draw(&panel, (320, 1080)).is_some());
+            assert!(super::super::side_bar::draw(&panel, (200, 1080)).is_none());
             preview(&card, name);
         }
     }

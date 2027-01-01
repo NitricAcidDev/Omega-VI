@@ -126,6 +126,10 @@ internal sealed partial class Backend
     private object PreviewState()
     {
         var rows = PreviewCatalog(PreviewRunnerExe(), PreviewDefaultsPath(GamePath(), settings.SeriesX));
+        var output = rows.SingleOrDefault(row => row.AtLaunch);
+        // With the switch off, still let players pin the title's usual 16:9 size.
+        string wide = output is null ? "" :
+            RunnerEnvironment.OutputResolution("", output.Choices, fillWideScreens: true, GameMonitor);
         var mode = Array.FindIndex(rows, row => row.Key == "upscaler_mode");
         if (mode >= 0)
             rows[mode] = rows[mode] with { DefaultValue = "quality" };
@@ -135,7 +139,17 @@ internal sealed partial class Backend
         var quality = rows.Where(CanApplyQuality).Select(row => row.Value).Distinct(StringComparer.Ordinal).ToArray();
 
         return new { installed = rows.Length > 0, playing = RunnerIsRunning(), rt = PreviewRt, rows,
+            wideAvailable = wide.Length > 0, autoOutput = settings.FillWideScreens ? wide : "",
             qualityAvailable = quality.Length != 0, quality = quality.Length == 1 ? quality[0] : null };
+    }
+
+    private void SetOutputResolution(ProcessStartInfo start, PreviewSetting[] catalog, bool benchmark = false)
+    {
+        start.Environment.Remove("LARP_RESOLUTION");
+        if (catalog.SingleOrDefault(row => row.AtLaunch) is not { } output) return;
+        string resolution = RunnerEnvironment.OutputResolution(output.Value, output.Choices,
+            settings.FillWideScreens, GameMonitor, benchmark);
+        if (resolution.Length > 0) start.Environment["LARP_RESOLUTION"] = resolution;
     }
 
     private string PreviewCacheDirectory() => settings.CacheFolder is { Length: > 0 } custom
@@ -437,9 +451,7 @@ internal sealed partial class Backend
         if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" &&
             frames is "2x" or "3x" or "4x")
             start.Environment["LARP_XESS_FG"] = frames[..1];
-        var output = catalog.SingleOrDefault(row => row.AtLaunch);
-        start.Environment.Remove("LARP_RESOLUTION");
-        if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
+        SetOutputResolution(start, catalog, benchmark: benchmark is not null);
         // The preview uses its own runner's cache and SDK layout.
         if (!shadersOnly)
         {

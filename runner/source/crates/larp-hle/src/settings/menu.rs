@@ -106,7 +106,7 @@ pub(super) fn option_page(setting: &larp_game::settings::Setting) -> usize {
         key if key.starts_with("controller_gyro") => CONTROLS_PAGE,
         "display_mode" | "hdr" | "vsync" | "discord_presence" | "sync_interval" | "frame_pacing"
         | "hdr_peak_brightness" | "hdr_black_level" | "hdr_brightness" | "hdr_paper_white" => 9,
-        "stats_transparency" | "perf_alerts" | "panel_scale" | "panel_key" => 10,
+        "stats_transparency" | "stats_in_bar" | "perf_alerts" | "panel_scale" | "panel_key" => 10,
         "manual_mip_bias" => 0,
         _ if setting.page == Page::Controller => DUALSENSE_PAGE,
         _ if setting.page == Page::Untested => 6,

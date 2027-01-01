@@ -11,7 +11,7 @@ internal sealed partial class Backend
     private static string SessionReportsFile => Path.Combine(ProfileRunnerSettings, "session-reports.json");
     private (DateTime stamp, object state)? sessionsCache;
 
-    private sealed record SessionStart(DateTimeOffset At, Stopwatch Clock, string Runner, string Console);
+    private sealed record SessionStart(DateTimeOffset At, Stopwatch Clock, string Runner, string Console, string Output);
 
     private static SessionStart BeginSession(ProcessStartInfo start)
     {
@@ -26,7 +26,8 @@ internal sealed partial class Backend
         string profile = console >= 0 && console + 1 < start.ArgumentList.Count
             ? start.ArgumentList[console + 1] == "series-x" ? "Series X" : "Series S"
             : "Default";
-        return new(DateTimeOffset.Now, Stopwatch.StartNew(), runner, profile);
+        start.Environment.TryGetValue("LARP_RESOLUTION", out string? output);
+        return new(DateTimeOffset.Now, Stopwatch.StartNew(), runner, profile, output ?? "");
     }
 
     /// Off the UI thread and never throwing: a report must not disturb the end of a run.
@@ -46,7 +47,7 @@ internal sealed partial class Backend
                 SessionHistory.Add(SessionReportsFile, new(session.At, seconds,
                     Math.Round(summary.GameplaySeconds / 60, 1), Math.Round(summary.AverageFps, 1),
                     Math.Round(summary.FrameTime99Ms, 1), Math.Round(summary.SlowestFps, 1), exit, session.Runner,
-                    summary.Over(SavedSessionSettings(session.Console)), summary.Partial,
+                    summary.Over(SavedSessionSettings(session.Console, session.Output)), summary.Partial,
                     summary.Tests.Length == 0 ? null : summary.Tests));
             }
             catch (Exception e)
@@ -56,18 +57,16 @@ internal sealed partial class Backend
         });
     }
 
-    /// The choices in the runner's files, for what the log does not say.
-    private static SessionSettings SavedSessionSettings(string console)
+    /// Fall back to the launch output and saved graphics choices for what the log does not say.
+    private static SessionSettings SavedSessionSettings(string console, string output)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        string output = "";
         string tracing = "Default";
         try
         {
             if (File.Exists(PreviewGraphics))
                 foreach (string line in File.ReadLines(PreviewGraphics))
                     if (PreviewEntry(line) is { } entry) values[entry.Key] = entry.Value;
-            if (File.Exists(PreviewResolution)) output = File.ReadAllText(PreviewResolution).Trim();
             tracing = PreviewRt == "off" ? "Off" : "Hardware";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
