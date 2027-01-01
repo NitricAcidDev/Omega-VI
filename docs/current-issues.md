@@ -1,5 +1,10 @@
 # Omega VI current issues
 
+v4.2.0 (1 January) carries the runner of V1388: compiled, tests passed and played. Entries below that say "not compiled"
+and are part of it are out of date on that point only; whether each fix works is still open. Its translator changed, so
+`shaderCacheRevision` is 4 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
+regenerated.
+
 ## Custom benchmark spots (31 December)
 
 **Benchmark → My spots** installs the optional Kerosene add-on. The switch starts off.
@@ -23,13 +28,40 @@ Left to check:
    says `ready`), and does VIrage accept a run with ViceHook loaded?
 3. Every scene's first pictures: move props that hide each other; `scene.txt` has their sizes.
 
+## Single sounds cut out (30 December)
+
+Different sounds stop for a moment while the rest play on. First reported on V1321, still there on V1374, whose
+`single sounds over 30 s` line (31 December) shows the decoders working: no refused, failed or late packet. But
+sound files wait in the shared storage queue behind models and textures, up to 1.8 s, and every half minute of play
+outside menus with 90 or more dry Opus streams (`gaps`) had a sound read waiting over 500 ms. Sounds-first (V1374) only helped a sound
+at the front of its queue, and the helpers new in V1374 could hold eight reads each while standing still on a busy
+processor. Now what stands before a sound in its queue goes first with it, no handful is taken while a sound waits, and
+deep helpers take one read at a time (`OMEGA_SOUND_FIRST=0`: off). Not compiled yet.
+
+What began it is likely, not proven: a8b84e0e (detailed models from twice as far, on by default) first ran in V1321.
+Waits over 500 ms: none in 18 windows of V1291, about 3 % of 466 in V1321. Left: play, then read `told_late`,
+`told_longest_ms` and `stood_before` in the `sound reads` line. If sounds still come late, compare
+`OMEGA_CONSOLE_STREAM_SIZE=0` on the same drive.
+
+## Photo mode photos not in Pictures (31 December)
+
+With native keys on, photo mode's Save photo wrote PNGs to `mod-data\native-binds\photos` (three on 31 December,
+FPS line included) and nothing to `Pictures\Omega VI`, where the launcher's gallery looks. The native keys module took the
+title's screenshot call before the runner's own export saw it; phone photos do not use that call. It now asks the
+runner first and copies the screen only when the runner refuses, into the same exports folder. Not compiled yet. Left:
+build, then save a photo with native keys on: a `Photo Studio` PNG in Pictures without the FPS line, and
+`Photo Studio screenshot saved` in the log.
+
 ## Flickering sun shadows (30 December)
 
-Uncompiled, on local branch `sun-shadows`. PS5 Pro mode writes `rt_directional_shadows = low`, the
+Built and installed for a test on 31 December, not looked at in the game yet. PS5 Pro mode writes `rt_directional_shadows = low`, the
 console's level, and a file that names Low keeps it (Omega's Medium default is only for a file that
 leaves it out). At Low the sun's ray-traced shadows take fewer rays and no leaf shapes: grainy edges
-that flicker as the camera or leaves move. The runner now traces Low at Medium; F1 still shows Low.
-Live switch `sun_shadows_medium` (on), `OMEGA_SUN_LOW_UP=0`. Cost unmeasured, guessed 0.3-0.8 ms.
+that flicker as the camera or leaves move. v4.1.0 traced Low at Medium; that is now off by default
+(live switch `sun_shadows_medium`, `OMEGA_SUN_LOW_UP=1`): Low is the console's level and must look
+right as it is, and Medium cost 9 % FPS and was no steadier while moving (A/B 31 December). At Low,
+Raw, Ray Reconstruction, DLSS and FSR showed no flicker in the sunny palm scene; cause open until a
+place is known.
 Raw and Ray Reconstruction leave the shadow filters alone: only the reflections' filters and
 histories are patched (`larp-game/src/lib.rs`). Indoors, `sun_rooms_whole` (off) traces every pixel
 in place of a checkerboard.
@@ -51,14 +83,27 @@ title's own break (`0x4fac3c0` gets no memory, `0x2219620` stops on int3), not t
 report says "Game Virtual" 1,225.7 of 1,228.9 MB, against 922 to 1,067 MB in eleven crashes within the first hour.
 The heap is fixed at start from a table (`0x6186250`, rows of 0x50 bytes, Series S then Series X; entry 0 is the game
 heap, 1,162 and 1,172 MiB). The runner now adds 512 MiB to both rows before the title runs
-(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). Left to check: whether the heap grows steadily (a leak that
-only takes longer to fill) or levels off; a per-minute log of its use would tell.
+(`LARP_GAME_HEAP_EXTRA_MB`, 0 keeps the console's size). From the crash reports, about 1,000 to
+1,070 MB after the first hour and full after five to six, it fills by roughly 30 to 55 MB an hour, so the extra room should
+last 10 to 18 hours more: later, not gone. The runner now logs its use once a minute ("title memory: how full the game
+heap is"). The two-hour benchmark of 31 December does not show a leak: it flew seven areas one after the other, ten times
+each, and the commit rose from 21.5 to 25.3 GB when the area changed, not while one was repeated (the card's memory, 7.5
+to 9.2 GB, is part of it). Four hours of normal play rose by about 2.5 GB, half of it on the card. Left to check: the new
+line over a long session, and what in the title fills the heap.
 
 **Driver access violation with frame generation.** `nvwgf2umx.dll+0xb1722c` on Streamline's pacing thread while
 presenting (24, 26, 27 and 29 December; flip metering was already off). On 29 December it came 3 s after six focus
 changes in 90 s, each of which turned DLSS-G off and on again without the settling that the ordinary off path does.
 Focus regained now keeps DLSS-G running and only restarts its history (`LARP_DLSSG_FOCUS_REARM=1` restores the
-re-arm), and every re-arm settles first. Left to check: no crash while another window takes focus during play.
+re-arm), and every re-arm settles first. That was not the whole cause: on 31 December it came again with both changes
+in, 10 s after a save had loaded, frame generation 4x, no focus change, game heap at 1,014 of 1,683 MB. The present on
+the pacing thread runs the driver's housekeeping (`+0xb17100`), which throws old entries out of a cache; one entry's
+owner was null. The driver code that puts a recompiled shader in its older form's place writes the same cache, so its
+background compiler is the first suspect. Not proven: the dump is written 8 s later, so the other threads' stacks do not show it.
+Seen only on that thread so far, so frame generation off should avoid it. Written, not compiled: while DLSS
+generates frames the driver is told every 10 s that it has measured enough (`driverwork.rs`, from mandy; live switch
+`driver_work`, on, `OMEGA_DRIVER_WORK=0`); there it cost no frame rate, but the driver works more for a while. Left:
+count crashes with and without it over repeated loads of a save with frame generation 4x.
 
 **Fail-fast in `SetPipelineState`** (`nvwgf2umx.dll+0xfd8ab9`, 30 December 13:18 after 8.5 min; 8 to 24 December
 before). Every layer bind already takes one lock, so the binds left that can meet a title-list bind in the driver are
@@ -66,6 +111,72 @@ the ones NVIDIA's DLSS, Ray Reconstruction and frame warp record into our lists.
 the same lock (`LARP_PSO_FIRST_BIND_LOCK=0` turns all of it off). Not proven: the 30 December dump was gone, pushed
 out of the PC's ten-dump crash folder by another program's crashes. Binds inside Streamline's frame generation present
 are still not covered. Left to check: no recurrence over several sessions, and the frame time with the wider lock.
+
+## Thin light strips broken into dashes (30 December)
+
+Lit tubes in a club showed as jagged, broken lines (built and installed for a test on 31 December, off by default). At 1280x720 such a line
+is one or two pixels wide. With raw reflections Ray Reconstruction gets no current colour bias mask at all (play log:
+`rr=true raw=true source=None`): the luminance fallback is left out so that lone bright reflection specks keep
+their history, and the title's own mask is not found. Without Raw the fallback marks such lines, and on the console
+the title's temporal upscaler has its own reactive mask, so both should show them whole; neither is checked in game.
+Fix: live switch `rr_light_lines` (F1 > Advanced, `OMEGA_RR_LIGHT_LINES=1`, off by default) gives Ray
+Reconstruction, with Raw on, a mask of thin bright lines only: bright along one direction and dark across it. Lone
+specks stay out. Cost: one 3x3 read in the guide pass that already runs, well under 0.1 ms. Risk: a line that is
+broken in the 720p frame itself keeps its gaps where the current frame is trusted. Left to check: the club
+with the switch both ways, and Raw off for comparison.
+
+## Raw reflections with the title's own ray filter (31 December)
+
+Extra choice beside Raw, off by default: live switch `raw_game_filter` (`OMEGA_RAW_GAME_FILTER=1`, or "Test:
+raw_game_filter" in F1), `rrraw/reuse.rs`. **Not compiled**: the shaders pass FXC; the cargo build, the unit tests and the
+policy check are still to run. Raw itself, the defaults and the presets are as before. Between a solid surface's rays and
+the picture the title runs (read from its shaders):
+
+| Step | What it corrects | With Raw |
+|---|---|---|
+| Prepass, cull, screen-space hits | which pixels trace a ray, and where to | every pixel traces |
+| `SpatialFilter` | one random ray a pixel: a pixel takes the neighbours' rays that fit its own mirror lobe, bright ones counting less | left out; **back with this switch**, 8 neighbours within 9 pixels at 720 lines |
+| `TemporalResolve1/2` | noise over time: the frame before, held to what is around the pixel | left out, stays out: Ray Reconstruction keeps its own history, two would smear |
+| `VarianceFilter`, `BilateralBlur`, `UpdateHistory` | noise where that history is short | left out, stays out: a plain blur, tied to that history |
+| `UpscaleOpaque` | the half-size grid of a console | not needed at the full size |
+| Material masks | the edge between rays and light probes | runs, with the title's soft edge (`soft_reflection_edge`) |
+
+Water has a filter over time only at the full size: `water_calm` is that one. Glass has its own ray alone.
+The switch takes over the first of the two times the energy pass weighs bright rays down. It needs the distance and
+likelihood of this frame's rays; if the trace is not stamped with this frame, each pixel keeps its own ray.
+In a small simulation without the denoiser (made-up floor and room, 8 neighbours) the noise fell by 36 % at
+roughness 0.1, 55 % at 0.2 and 57 % at 0.3; edges in the mirror image lost 5 to 7 % of their steepness (15 % at 0.38), and
+below 0.05 nothing changed. Light rose by 1 to 9 %, as weighed for the screen.
+It replaces none of the other fixes: on a bumpy polished floor lone bright pixels stayed (4.3 to 4.2 %), because each
+bump really mirrors something else, so `reflection_dots` stays on with it; it does not touch water (`water_calm`,
+`water_steady`); and `rr_light_lines` is about lamps seen directly. Cost, estimated and not measured: 0.3 to 0.6 ms at
+1280x720, 0.7 to 1.4 ms at 1920x1080. Left to check: `rrraw_shared` and `rrraw_a_mirror` tests, `rrraw_time_of_shared_rays`
+(`--ignored`), then in game `rays shared so far` in the play log (frames close to `of`; 0 means the trace is drawn too
+late and the switch does nothing), rough floors and wet roads with the switch both ways, blotches that crawl.
+
+## Sparkling dots in glossy floors (31 December)
+
+In a car park by day the dark floor was full of small white and yellow dots where it mirrors the bright openings
+(raw reflections on, 1280x720 to 1920x1080). In a recording 85 % of the dots were still in place half a second later
+with the camera still, and they moved with the floor while walking, so they are not new noise in each frame. Likely
+cause, not proven in game: the floor's bumps send the rays of a few pixels to the opening and those beside them to the
+dark. The title spreads the rays over their neighbours after this pass; raw mode leaves that out, and Ray
+Reconstruction keeps the lone pixels. 16x anisotropic filtering may add to it, as it keeps the bumps sharper on a
+slanted floor. The water filter does not cover floors, and keeping more of the frame before would keep these dots too.
+Fix: live switch `reflection_dots` (`OMEGA_REFLECTION_DOTS=0`, or "Test: reflection_dots" in F1) in the opaque pass
+(`rrraw/energy.rs`). Where much of the light around a pixel is in lone pixels, the pixel takes 85 % of its light from
+its surroundings; the total light stays. Mirrors, edges, lines and lamps keep their own rays. **Not compiled**: the
+shader compiles with FXC; the unit test, the cargo build and the policy check are still to run. In a small simulation
+without the denoiser the unevenness of scattered dots fell by about 80 % and the light changed by at most 3 %. Cost: an
+estimate of 0.1 to 0.3 ms; measure with `rrraw_energy_time_at_720p`. Left to check: the car park with the switch both
+ways, wet roads at night, and that polished floors do not look flat. It does nothing with `OMEGA_RAW_ROUGH_MEAN=1`, and
+`OMEGA_RAW_FAST_ENERGY=1` has no effect while it is on.
+
+Seen in a second place in a recording of 31 December, 113 s in: sparse warm specks on the wooden floor of the bedroom with
+the blue light strips, building up while the camera is nearly still. They are thinner than in the car park, so they test
+whether `reflection_dots` also finds few dots. In the same day's four recordings (Raw on) the glass looked clean: sliding
+doors, display cases, balcony railing, windscreen, headlights and the cover over a car's engine; so did leaves seen
+through glass and moving cars. No fix was written for those: nothing in the recordings shows noise there.
 
 ## Volumetric fog (30 December)
 
@@ -130,6 +241,15 @@ Still open:
   (`OMEGA_WATER_CALM=0`, or "Test: water_calm" in F1). The play log counts it: `water evened out so far`.
   Keeping the rays in a mirror picture (`OMEGA_WATER_MIRROR`) lost in the offline harbour test and is gone.
   Still different from Raw off: Ray Reconstruction gets no motion of what is mirrored.
+- **Lamps on night water still fall apart into spots that change every frame (31 December).** Seen in a
+  recording from a balcony over the water with `water_calm` on: clearest while the camera moves, in the
+  middle distance. Likely cause: the title's numbers hold the frame before to the nine rays around a
+  pixel, and a small lamp is met by one ray in dozens, so what was known of it is mostly thrown away.
+  `water_steady` looks three pixels around instead of one and keeps 0.8 of the frame before instead of
+  0.5 (`OMEGA_WATER_STEADY=0`, or "Test: water_steady" in F1; needs `water_calm`). **Not compiled.** In a
+  small simulation without the denoiser the change from frame to frame fell by 60 % standing and walking
+  and 30 % turning, somewhat softer while moving. Compare with `bench/tests/water-balcony.json`; watch
+  for trails behind boats and lamps that move, and for softer reflections. The pass costs a little more.
 - **Shadows appearing late in flight** are not explained. All four cascades were drawn in every
   frame, to 159 m (`shadow watch` lines). Ray traced instances whose structure is not built yet are
   left out without a count (`hide_unbuilt` in `rt.rs`), which is the next thing to look at.

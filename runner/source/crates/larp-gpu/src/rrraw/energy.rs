@@ -21,6 +21,8 @@ pub(crate) enum Constants<'a, T> {
 
 pub(crate) struct Inputs<'a> {
     pub samples: &'a ID3D12Resource,
+    /// Neighbours have lent their rays already ([`super::reuse`]), with bright ones counting less.
+    pub shared: bool,
     pub rays: &'a ID3D12Resource,
     pub ray_grid: [u32; 2],
     pub material: &'a ID3D12Resource,
@@ -108,7 +110,33 @@ fn even_pass() -> Result<&'static ComputePass, &'static str> {
     cached_pass(&EVEN_PASS, ROOT, HELPERS.get_or_init(|| format!("{EVEN}{PACKING}")), SOURCE)
 }
 
+/// `OMEGA_REFLECTION_DOTS=0`: every pixel of a glossy floor keeps the light of its own ray alone.
+///
+/// A floor's bumps send the rays of a few pixels to a bright opening and those of the pixels beside
+/// them to the dark. The title spreads the rays over their neighbours behind this pass, which raw mode
+/// leaves out, and Ray Reconstruction keeps the lone bright pixels as dots that stick to the floor.
+/// Where the light around a pixel is in such dots, it takes most of its light from its surroundings.
+fn calms_dots() -> bool {
+    static ON: crate::playtest::Trial = crate::playtest::Trial::by_hand("reflection_dots", "OMEGA_REFLECTION_DOTS", true);
+    // The rough mean is a choice of its own for the same light.
+    ON.on() && std::ptr::eq(energy_source(), SOURCE)
+}
+
+const DOTS: &str = "#define RR_DOTS 1\n";
+
+fn dots_pass() -> Result<&'static ComputePass, &'static str> {
+    static DOTS_PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
+    static HELPERS: OnceLock<String> = OnceLock::new();
+    cached_pass(&DOTS_PASS, ROOT, HELPERS.get_or_init(|| format!("{DOTS}{PACKING}")), SOURCE)
+}
+
 fn pass() -> Result<&'static ComputePass, &'static str> {
+    // One that could not be made leaves the ordinary way.
+    if calms_dots()
+        && let Ok(pass) = dots_pass()
+    {
+        return Ok(pass);
+    }
     // The rough mean needs the neighbours' colours, which the short way does not add up.
     if std::ptr::eq(energy_source(), SOURCE)
         && fast_energy()
@@ -152,6 +180,11 @@ pub(crate) fn prepare() -> Result<(), &'static str> {
         && let Err(why) = even_pass()
     {
         tracing::warn!("raw reflections: the short way through even groups is not used: {why}");
+    }
+    // (It can be turned on while the game runs.)
+    calms_dots();
+    if let Err(why) = dots_pass() {
+        tracing::warn!("raw reflections: dots on glossy floors stay: {why}");
     }
     cached_pass(&PASS, ROOT, PACKING, energy_source()).map(|_| ())
 }
@@ -314,7 +347,8 @@ fn bindings<'a>(
         | (u32::from(opaque_code == 7) << 3)
         | tint
         | (u32::from(targets[0].resource != targets[1].resource) << 5)
-        | (u32::from(blend == 1.0) << 6);
+        | (u32::from(blend == 1.0) << 6)
+        | (u32::from(inputs.shared) << 7);
     let ([in_scale, out_scale], scales) = params(settings.scales, 8)?;
     let ([s1, s2, taps], frame) = params(settings.frame, 0x194)?;
     let reads = [
@@ -1168,6 +1202,9 @@ fn uav_barrier(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
 }
 
 const SOURCE: &str = r#"
+#if defined(RR_ROUGH_MEAN) || defined(RR_DOTS)
+#define RR_MEAN 1
+#endif
 cbuffer Set : register(b0) {
     uint flags;
     float cpu_in_scale;
@@ -1203,10 +1240,13 @@ static const float3 LUMA = float3(0.2125, 0.7154, 0.0721);
 
 groupshared float2 tile_yr[1024];
 groupshared uint tile_n[1024];
-#ifdef RR_ROUGH_MEAN
+#ifdef RR_MEAN
 groupshared uint2 tile_rgb[1024];
 #endif
 groupshared float w2_tile[576];
+#ifdef RR_DOTS
+groupshared float lone_tile[576];
+#endif
 groupshared float w1m_tile[256];
 groupshared uint tile_has_traced;
 #ifdef RR_EVEN
@@ -1243,6 +1283,10 @@ int3 unpack_n10(uint p) {
 }
 
 static const int NORMAL_DOT_MIN = 235009;
+#ifdef RR_DOTS
+// What a pixel among dots takes from around it. The rest is the glitter the floor has.
+static const float DOTS_MOST = 0.85;
+#endif
 #ifdef RR_EVEN
 // Two texels that are each this near to a third pass both tests on each other: a.b is
 // (a.a + b.b - (a-b).(a-b)) / 2, quantised normals are at least 509 long, and so a.b is at
@@ -1287,6 +1331,9 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         && isfinite(s1_const * in_scale * exp_v) && isfinite(s2_const * in_scale * exp_v);
     float s1 = valid_params ? max(s1_const * in_scale * exp_v, 0.0) : 0.0;
     float s2 = valid_params ? max(s2_const * in_scale * exp_v, 0.0) : 0.0;
+    // The title weighs bright rays down twice: among the rays a pixel is lent, then over time. Where
+    // they were lent already only the second is left.
+    float first = (flags & 128u) != 0u ? 0.0 : s1;
     float out_mul = valid_params ? (in_scale * out_scale) : 1.0;
     uint group_size = (isfinite(spatial_taps) && spatial_taps >= 1.0)
         ? (1u + min(uint(round(min(spatial_taps, 24.0))), 24u))
@@ -1338,7 +1385,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                         }
                         uint3 b = uint3(saturate(mat.rgb) * 255.0 + 0.5);
                         yr = float2(dot(c, LUMA), mat.a);
-#ifdef RR_ROUGH_MEAN
+#ifdef RR_MEAN
                         // The input is R11G11B10_FLOAT. Half precision represents
                         // every finite channel exactly. Only valid taps read this.
                         tile_rgb[ly * 32u + lx] = uint2(f32tof16(c.r) | (f32tof16(c.g) << 16), f32tof16(c.b));
@@ -1423,15 +1470,40 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
         float2 yr0 = tile_yr[ly * 32u + lx];
         if (yr0.y < 0.0) {
             w2_tile[wy * 24u + wx] = -1.0;
+#ifdef RR_DOTS
+            lone_tile[wy * 24u + wx] = 0.0;
+#endif
             continue;
         }
         float y0 = yr0.x;
         float r0 = yr0.y;
         int3 n0 = unpack_n10(tile_n[ly * 32u + lx]);
-        float w1_0 = 1.0 / (1.0 + s1 * y0);
+        float w1_0 = 1.0 / (1.0 + first * y0);
         float sum_wy = w1_0 * y0;
         float sum_w1 = w1_0;
         uint cnt = 1u;
+
+#ifdef RR_DOTS
+        // What the pixel has over the second brightest of the eight beside it, weighed as below so
+        // that one very bright ray does not speak for all. A pixel of a lamp's mirror image, of an
+        // edge or of a line has two as bright beside it. Pixels of a half sized grid share a ray.
+        {
+            int beside = half_rays ? 2 : 1;
+            float2 most = 0.0;
+            uint seen = 0u;
+            [unroll]
+            for (uint around = 0u; around < 9u; ++around) {
+                if (around == 4u)
+                    continue;
+                float2 next = tile_yr[uint(int(ly) + (int(around / 3u) - 1) * beside) * 32u + uint(int(lx) + (int(around % 3u) - 1) * beside)];
+                if (next.y < 0.0 || abs(next.y - r0) > max_rough_diff)
+                    continue;
+                most = next.x > most.x ? float2(next.x, most.x) : float2(most.x, max(most.y, next.x));
+                seen += 1u;
+            }
+            lone_tile[wy * 24u + wx] = seen >= 6u ? max(y0 / (1.0 + s1 * y0) - most.y / (1.0 + s1 * most.y), 0.0) : 0.0;
+        }
+#endif
 
         int2 gpos = base + int2(lx, ly);
         uint h0 = hash_u32(uint(gpos.x) * 1973u ^ uint(gpos.y) * 9277u ^ 17u);
@@ -1460,7 +1532,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                 continue;
             if (dot(unpack_n10(tile_n[ny * 32u + nx]), n0) < NORMAL_DOT_MIN)
                 continue;
-            float w1n = 1.0 / (1.0 + s1 * yrn.x);
+            float w1n = 1.0 / (1.0 + first * yrn.x);
             sum_wy += w1n * yrn.x;
             sum_w1 += w1n;
             cnt += 1u;
@@ -1513,6 +1585,13 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     float cnt_w2 = 0.0;
 #ifdef RR_ROUGH_MEAN
     float wide = smoothstep(0.35, 0.60, r0);
+#endif
+#ifdef RR_DOTS
+    // A mirror keeps its own rays.
+    float wide = DOTS_MOST * smoothstep(0.08, 0.20, r0);
+    float2 dots = 0.0;
+#endif
+#ifdef RR_MEAN
     float4 mean = 0.0;
 #endif
 #ifdef RR_EVEN
@@ -1538,7 +1617,11 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                 continue;
             sum_w2 += w2n;
             cnt_w2 += 1.0;
-#ifdef RR_ROUGH_MEAN
+#ifdef RR_DOTS
+            float lit = tile_yr[ny * 32u + nx].x;
+            dots += float2(lone_tile[(uint(int(wy) + dy)) * 24u + (uint(int(wx) + dx))], lit / (1.0 + s1 * lit));
+#endif
+#ifdef RR_MEAN
             if (wide > 0.0) {
                 uint2 c = tile_rgb[ny * 32u + nx];
                 mean += float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), 1.0)
@@ -1547,7 +1630,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
         }
     }
-    float w1_0 = 1.0 / (1.0 + s1 * y0);
+    float w1_0 = 1.0 / (1.0 + first * y0);
     float w1_m = w1m_tile[gtid.y * 16u + gtid.x];
     float w2_0 = w2_tile[wy * 24u + wx];
     float w2_m = cnt_w2 > 0.0 ? (sum_w2 / cnt_w2) : w2_0;
@@ -1557,7 +1640,11 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
     float3 weighted = isfinite(own_rgb) ? max(own_rgb, 0.0) : 0.0;
     float3 result = weighted * factor;
-#ifdef RR_ROUGH_MEAN
+#ifdef RR_DOTS
+    // How much of the light around is in lone pixels.
+    wide *= dots.y > 0.0 ? smoothstep(0.04, 0.16, dots.x / dots.y) : 0.0;
+#endif
+#ifdef RR_MEAN
     if (wide > 0.0 && mean.a > 0.0 && sum_w2 > 0.0) {
         float3 m = mean.rgb / mean.a;
         // Reconstruct the second-stage weighted luminance using
@@ -2059,6 +2146,7 @@ pub(super) mod tests {
         fn inputs(&self) -> Inputs<'_> {
             Inputs {
                 samples: &self.samples,
+                shared: false,
                 rays: &self.rays,
                 ray_grid: self.extent,
                 material: &self.material,
@@ -2133,12 +2221,12 @@ pub(super) mod tests {
     #[ignore = "a timing, not a check"]
     fn rrraw_energy_time_at_720p() {
         let mut f = Fixture::new();
-        let [long, even] = [f.pass(ROOT, PACKING, SOURCE), f.pass(ROOT, &format!("{EVEN}{PACKING}"), SOURCE)];
+        let [long, even, dots] = ["", EVEN, DOTS].map(|how| f.pass(ROOT, &format!("{how}{PACKING}"), SOURCE));
         let size = [1280u32, 720];
         let n = (size[0] * size[1]) as usize;
         let seed = |i: usize| shuffle(i as u32 + 1);
         for (what, traced, pass) in [("every pixel traced", 100), ("half", 50), ("one tile in eight", 0)]
-            .into_iter().flat_map(|(what, traced)| [("the long way", &long), ("the short way", &even)]
+            .into_iter().flat_map(|(what, traced)| [("the long way", &long), ("the short way", &even), ("with dots spread", &dots)]
                 .map(|(way, pass)| (format!("{what}, {way}"), traced, pass)))
         {
             let on = |i: usize| match traced {
@@ -2268,6 +2356,51 @@ pub(super) mod tests {
         let mean = |v: &[u32]| v.iter().copied().map(red).sum::<f32>() / v.len() as f32;
         assert!(mixed.iter().all(|&pixel| red(pixel) > 0.0));
         assert!((mean(&mixed) - mean(&single)).abs() < 0.05 * mean(&single));
+    }
+
+    /// Dots on a glossy floor are spread over it, with its light kept. A mirror, even light, an edge and
+    /// a thin line come out to the bit as without.
+    #[test]
+    fn rrraw_dots_on_a_glossy_floor_are_spread_and_shapes_are_kept() {
+        let mut f = Fixture::new();
+        let plain = f.pass(ROOT, PACKING, SOURCE);
+        let calm = f.pass(ROOT, &format!("{DOTS}{PACKING}"), SOURCE);
+        const WIDE: usize = 96;
+        const N: usize = WIDE * 64;
+        let [bright, dark] = [r11g11b10_power(4), r11g11b10_power(0)];
+        let picture = |lit: &dyn Fn(usize, usize) -> bool| -> Vec<u32> {
+            (0..N).map(|i| if lit(i % WIDE, i / WIDE) { bright } else { dark }).collect()
+        };
+        let dots = picture(&|x, y| shuffle((y * WIDE + x) as u32 + 1) % 100 < 6);
+        let scenes = [
+            ("dots", dots.clone(), 0.3),
+            ("dots in a mirror", dots, 0.05),
+            ("even", picture(&|_, _| true), 0.3),
+            ("an edge", picture(&|x, _| x > 40), 0.3),
+            ("a line", picture(&|_, y| y == 30), 0.3),
+            ("a lamp", picture(&|x, y| x.abs_diff(48) < 4 && y.abs_diff(32) < 4), 0.3),
+        ];
+        let read = scenes.each_ref().map(|(_, colors, rough)| {
+            let floor = EnergyTextures::grid(&mut f, [WIDE as u32, 64], colors, &[0; N], &[*rough; N]);
+            [&plain, &calm].map(|pass| {
+                floor.dispatch(&mut f, pass, [0.1, 0.1, 8.0], 0.0);
+                floor.read(&f)
+            })
+        });
+        f.run();
+        for ((name, ..), [own, calmed]) in scenes.iter().zip(&read) {
+            let [own, calmed] = [own, calmed].map(|read| read[0].u32_words());
+            if *name != "dots" {
+                assert_eq!(own, calmed, "{name}");
+                continue;
+            }
+            let [own, calmed] = [own, calmed].map(|words| words.into_iter().map(red).collect::<Vec<_>>());
+            let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+            let spread = |v: &[f32]| (v.iter().map(|x| (x - mean(v)).powi(2)).sum::<f32>() / v.len() as f32).sqrt();
+            println!("light {} then {}, spread {} then {}", mean(&own), mean(&calmed), spread(&own), spread(&calmed));
+            assert!(spread(&calmed) < 0.3 * spread(&own));
+            assert!((mean(&calmed) / mean(&own) - 1.0).abs() < 0.15);
+        }
     }
 
     /// What a frame loses that goes by the ray words of the one before, where half of the rays are
@@ -2628,6 +2761,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         };
         let inputs = Inputs {
             samples: &textures.samples,
+            shared: false,
             rays: &textures.rays,
             ray_grid: textures.extent,
             material: &textures.material,
@@ -2684,6 +2818,7 @@ void main(uint3 id : SV_DispatchThreadID) {
         );
         let inputs = |ray_grid| Inputs {
             samples: &textures.samples,
+            shared: false,
             rays: &owners,
             ray_grid,
             material: &textures.material,

@@ -2,9 +2,12 @@
 //!
 //! Sounds share the storage queue with models and textures. While driving, hundreds of those can
 //! wait at once, and a sound that comes behind them is silent until it is read. The title's sounds
-//! are small, so a waiting one is taken first, whatever its queue's class (`OMEGA_SOUND_FIRST=0`:
-//! in the title's order). One line about every 30 seconds says how long they waited.
+//! are small, so a waiting one is taken first, whatever its queue's class, with the reads that stand
+//! before it in its own queue: the title is told of it only after those (`OMEGA_SOUND_FIRST=0`: in
+//! the title's order). One line about every 30 seconds says how long they waited, and how long until
+//! the title was told.
 
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -13,6 +16,27 @@ pub(super) const MOST_IN_A_ROW: u8 = 8;
 const EVERY: Duration = Duration::from_secs(30);
 /// Waits kept for a line. The longest and the count go by all of them.
 const KEPT: usize = 4096;
+
+/// Reads of other files taken early because a sound stood behind them.
+static STOOD_BEFORE: AtomicU32 = AtomicU32::new(0);
+/// Status entries behind a sound: how many came late, and the longest, in microseconds.
+static TOLD_LATE: AtomicU32 = AtomicU32::new(0);
+static TOLD_LONGEST: AtomicU64 = AtomicU64::new(0);
+/// Longer than this counts as late. In play, streams ran dry in the stretches with waits above 500 ms.
+const LATE: Duration = Duration::from_millis(200);
+
+pub(super) fn stood_before() {
+    STOOD_BEFORE.fetch_add(1, Relaxed);
+}
+
+/// The title was told that a sound is read, this long after it was submitted. Called with the
+/// scheduler locked.
+pub(super) fn told(after: Duration) {
+    TOLD_LONGEST.fetch_max(after.as_micros() as u64, Relaxed);
+    if after >= LATE {
+        TOLD_LATE.fetch_add(1, Relaxed);
+    }
+}
 
 /// Whether the file at `name` is a sound archive (`audio.rpf`).
 pub(super) fn archive(name: &str) -> bool {
@@ -89,6 +113,9 @@ pub(super) fn landed(queue: Duration, work: Duration, bytes: u32, ok: bool) {
         failed = w.failed,
         queue_ms = format_args!("{median:.1}/{p95:.1}/{:.1}", ms(w.longest_queue)),
         longest_work_ms = format_args!("{:.1}", ms(w.longest_work)),
+        told_late = TOLD_LATE.swap(0, Relaxed),
+        told_longest_ms = format_args!("{:.1}", TOLD_LONGEST.swap(0, Relaxed) as f32 / 1000.0),
+        stood_before = STOOD_BEFORE.swap(0, Relaxed),
         first = first(),
         "sound reads, queue as median/p95/longest"
     );

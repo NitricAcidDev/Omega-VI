@@ -723,6 +723,40 @@ const BOUNDED_SCALAR_READS: &[u64] = include!("by_hash/bounded_scalar_reads.rs")
 /// an empty view where the bound one has another shape. What each reads: with the entries.
 const CUBE_ARRAYS: &[(u64, usize)] = include!("by_hash/cube_arrays.rs");
 
+/// Programs behind the traced reflections (the upscales of the opaque, the water's and the glass',
+/// and the temporal resolves, with the raw forms of the water's and the glass') that take the colour
+/// of a ray nobody traced this frame. They read a texel's ray and then, at the same texel, its
+/// colour. All ones is no ray, and bit 29 ([`NOT_TRACED`]) marks one the ray budget left out, whose
+/// colour is an earlier frame's or whatever else lay there. These programs ask for the bit
+/// everywhere but at the one compare named here (`v_cmpx_ne_u32 -1, ray`), where such a ray now
+/// counts as none (`lower`, `traced_compare`).
+///
+/// From Mandy (GPL-3.0-or-later, github.com/MandyFR/mandy, `UNTRACED_RAYS`), which says it adapted
+/// it from a GPL-3.0-or-later port.
+const UNTRACED_RAYS: &[(u64, usize)] = &[
+    (0x5bd8_c98d_531f_1ffb, 0x1170),
+    (0xc2e7_9432_ea3a_a5fe, 0x34cc),
+    (0xb1ef_93ea_4cf2_4e66, 0x1328),
+    (0xc6e2_5bcb_f786_246b, 0x369c),
+    (0xefa0_8e9c_39dd_660b, 0x1394),
+    (0xa1e3_9804_6e06_4c21, 0x0398),
+    (0x70b2_05a9_bd63_b9f0, 0x1254),
+    (0xcdaa_46da_629c_a631, 0x0268),
+    (0x441c_0b39_40dd_fa2d, 0x03cc),
+    (0x1069_ceb5_74bc_92ca, 0x03d4),
+    (0x3499_2f2b_65a7_89a5, 0x0350),
+];
+
+/// The mark of a ray that was not traced this frame (all ones, no ray at all, has it too).
+pub(super) const NOT_TRACED: u32 = 1 << 29;
+
+/// `OMEGA_UNTRACED_RAYS=0` leaves [`UNTRACED_RAYS`] out for a whole run: it changes how these
+/// programs are translated, so it cannot change while the game runs.
+fn untraced_rays_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("OMEGA_UNTRACED_RAYS").ok().as_deref().map(str::trim) != Some("0"))
+}
+
 const LOCAL_WAVE_BODY: &[(u64, usize, usize)] = include!("by_hash/local_wave_body.rs");
 const ROUNDED_POINT_SAMPLES: &[u64] = include!("by_hash/rounded_point_samples.rs");
 // Controls the native fallback only. The shipped replacement has its own compiled identity.
@@ -771,6 +805,8 @@ pub(super) struct Lowering {
     pub bounded_scalar_reads: bool,
     /// [`CUBE_ARRAYS`].
     pub cube_array_sample: Option<usize>,
+    /// [`UNTRACED_RAYS`]: the offset of the compare.
+    pub untraced_ray: Option<usize>,
     /// Byte range `[from, to)` where half-wave operations are sufficient.
     pub local_wave_body: Option<(usize, usize)>,
     pub rounded_points: bool,
@@ -796,6 +832,7 @@ fn lowering_of(h: u64) -> Lowering {
         exchanged_adds: EXCHANGED_ADDS.contains(&h),
         bounded_scalar_reads: BOUNDED_SCALAR_READS.contains(&h),
         cube_array_sample: CUBE_ARRAYS.iter().find(|e| e.0 == h && cube_arrays_on()).map(|e| e.1),
+        untraced_ray: UNTRACED_RAYS.iter().find(|e| e.0 == h && untraced_rays_on()).map(|e| e.1),
         local_wave_body: LOCAL_WAVE_BODY
             .iter()
             .find(|e| e.0 == h && super::host_uses_wave32() && local_wave_body_on())
@@ -857,6 +894,7 @@ thread_local! {
             exchanged_adds: false,
             bounded_scalar_reads: false,
             cube_array_sample: None,
+            untraced_ray: None,
             local_wave_body: None,
             rounded_points: false,
             submerged_volume_columns: false,
@@ -1057,7 +1095,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, cube_array_sample, local_wave_body, rounded_points,
+            bounded_scalar_reads, cube_array_sample, untraced_ray, local_wave_body, rounded_points,
             submerged_volume_columns, uint_buffer,
         } = l;
         f.u64(4);
@@ -1085,6 +1123,10 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         }
         if let Some(offset) = cube_array_sample {
             f.u64(13);
+            f.usize(offset);
+        }
+        if let Some(offset) = untraced_ray {
+            f.u64(17);
             f.usize(offset);
         }
         if let Some((from, to)) = local_wave_body {

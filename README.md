@@ -401,6 +401,8 @@ Its test scenes (`runner/test-scenes`) are loaded by [ViceHook](https://github.c
 The launcher's PS5 Pro setting values are adapted from [recompdev/tequila v0.3.0](https://github.com/recompdev/tequila) and LMB v0.6.3 (GPL-3.0), by way of Vodka's launcher.
 The 27 December 2026 fixes for raw reflections, frame generation, ray tracing scratch memory and buffer views are ported from [Vodka Continued](https://codefloe.com/ClemEsBot1/vodka-continued) (GPL-3.0-or-later); each commit names its author. Display choice and window memory are adapted from upstream 2c9af7d8 by ge1st and skuzadev, and the rough-surface reflection filter from [sh4rron/vcrr](https://github.com/sh4rron/vcrr) (GPL-3.0-or-later).
 The 30 December 2026 fixes for reflections on worn metal, leaves at night, lamp shadows, decals and exposure come by way of [Suspect Native 3.2.0](https://github.com/DKSus17/Suspect) by DKSuspect (GPL-3.0-or-later). They are the work of Darner (TrustNo1 and its contributors), pixzl, Mandy (OreoFR), clancy-larp (ka1qux), the Coroq contributors, Bionov (larp-more-better) and Kosko4578 (yotikz); each commit names its author.
+
+Two fixes for reflections, odd colours on repeated objects and the old colour of untraced rays, are from [Mandy](https://github.com/MandyFR/mandy) (GPL-3.0-or-later), which says it adapted them from a GPL-3.0-or-later port.
 The submission-list reservation fix is adapted from [upstream #4159](https://github.com/skuza-oss/vodka/pull/4159). The bounded texture-layout cache is adapted from the [v0.8.0 release](https://github.com/skuza-oss/vodka/releases/tag/v0.8.0), including work credited there to [PengVIn](https://git.gtahub.st/joshdude/PengVIn) (GPL-3.0-or-later).
 Shadow-range hashing is adapted from [upstream #4270](https://github.com/skuza-oss/vodka/pull/4270), credited there to Finesse9x (GPL-3.0-or-later).
 The December 2026 shader and decode fixes are adapted from upstream (GPL-3.0): the shader exchange default from [#2835](https://github.com/skuza-oss/vodka/pull/2835), the material mask from [#4684](https://github.com/skuza-oss/vodka/pull/4684), the ray-hit reads from [#2060](https://github.com/skuza-oss/vodka/pull/2060) by slashkeyvalue and FrancescoGrazioso, the private-data lock from [#4696](https://github.com/skuza-oss/vodka/pull/4696) by Nik1313132, and the shadow compare from [#4683](https://github.com/skuza-oss/vodka/pull/4683) by akaydesu.
@@ -408,8 +410,8 @@ The December 2026 shader and decode fixes are adapted from upstream (GPL-3.0): t
 Omega's earlier runner, removed in December 2026 and kept in Git history, was built on
 [Darner](https://git.gtahub.st/TrustNo1/Darner) by its authors (GPL-3.0). Omega VI began as a
 fork of fxceless's victory-fork. Ports from other projects are credited where they are used: larp by gamingwithhomie
-and CNF (raw mouse look, keyboard bindings, the graphics heap feed), mandy (Leonida) for the
-keyboard layout, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the
+and CNF (raw mouse look, keyboard bindings, the graphics heap feed), [mandy (Leonida)](https://github.com/MandyFR/mandy) for the
+keyboard layout and for ending the driver's background compiles during frame generation, larp-more-better (the crisp ray-traced reflection tuning), ReVIctory, VIctoryUnified, Whiplash and Foxhound (see the
 [performance report](docs/performance.md)).
 
 **Codex** and **Claude Code** assisted with Omega development, testing and documentation. [Codex](https://openai.com/codex/) · [Claude Code](https://claude.com/claude-code)

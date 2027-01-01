@@ -148,6 +148,31 @@ float spark(int2 id) {
     return saturate((here - 4.0) / 12.0) * 0.85 * contrast;
 }
 
+// How far a pixel lies on a thin bright line (a lit tube, a neon strip): bright beside it along
+// one direction, dark across it. At 1280x720 such a line is one or two pixels wide, and without
+// a mask Ray Reconstruction breaks it into dashes; this mask lets it take the current frame there.
+// A lone speck (no bright neighbour along any direction) is left out: raw reflections need the
+// frames before it. Out-of-range loads read zero.
+float line_bias(int2 id) {
+    float here = light_at(id);
+    if (here <= 4.0) {
+        return 0.0;
+    }
+    static const int2 dirs[4] = { int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1) };
+    float best = 0.0;
+    [unroll] for (int i = 0; i < 4; ++i) {
+        int2 d = dirs[i];
+        int2 c = int2(-d.y, d.x);
+        float along = max(light_at(id + d), light_at(id - d));
+        if (along < here * 0.3) {
+            continue;
+        }
+        float across = max(light_at(id + c), light_at(id - c));
+        best = max(best, saturate((here / max(across, 0.25) - 2.5) / 1.5));
+    }
+    return saturate((here - 4.0) / 12.0) * 0.85 * best;
+}
+
 // For keep_water alone.
 RWTexture2D<float> water_depth_out : register(u6);
 RWTexture2D<unorm float4> water_out : register(u7);
@@ -219,6 +244,8 @@ void scene(uint3 id) {
         float bias = 0.0;
         if ((flags & 4u) != 0u) {
             bias = saturate(reactive_in[id.xy]);
+        } else if ((flags & 512u) != 0u) {
+            bias = line_bias(int2(id.xy));
         } else if ((flags & 256u) != 0u) {
             bias = spark(int2(id.xy));
         } else {
@@ -940,17 +967,19 @@ struct Has {
     water: Option<u32>,
     /// The cleaned picture's texture.
     color: bool,
+    /// Raw reflections' mask of thin bright lines (`crate::dlss::bias_mask::light_lines`).
+    lines: bool,
 }
 
 impl Has {
     fn flags(self) -> u32 {
-        let Has { hit, real, reactive, masks, water, color } = self;
+        let Has { hit, real, reactive, masks, water, color, lines } = self;
         // 6 and 7 are the turn.
         let low = [hit, reactive, reactive && masks[0], reactive && masks[1], water.is_some(), real]
             .into_iter()
             .rev()
             .fold(water.unwrap_or(0) % TURNS, |flags, bit| flags << 1 | u32::from(bit));
-        low | u32::from(color) << 8
+        low | u32::from(color) << 8 | u32::from(lines && reactive && color) << 9
     }
 }
 
@@ -1038,7 +1067,8 @@ pub(super) fn record(
     let made = made(&host.device, kinds)?;
     let hit = hits.scene.is_some() || hits.water.is_some();
     let masks = crate::dlss::take_rr_masks();
-    let reactive = color.is_some() && crate::dlss::bias_mask::generate(raw, masks[1].is_some());
+    let lines = raw && crate::dlss::bias_mask::light_lines();
+    let reactive = color.is_some() && (lines || crate::dlss::bias_mask::generate(raw, masks[1].is_some()));
     let mut outputs = targets(&host.device, render, [hit, reactive])?;
     outputs.color = color.filter(|_| raw).and_then(|color| color_target(&host.device, render, color));
     let present = [
@@ -1064,6 +1094,7 @@ pub(super) fn record(
         masks: masks.each_ref().map(Option::is_some),
         water: water.map(|w| w.turn),
         color: outputs.color.is_some(),
+        lines,
     };
     let writes: SmallVec<[&ID3D12Resource; 6]> = present.into_iter().flatten().collect();
     crate::cardzones::own(list, "layer: RR guide conversion");
@@ -1214,6 +1245,9 @@ mod tests {
         }
         assert_eq!(Has { water: Some(0), ..Has::default() }.flags(), 16);
         assert_eq!(Has { color: true, water: Some(3), ..Has::default() }.flags(), 256 + 192 + 16);
+        // The line mask needs the mask and the cleaned picture it is measured on.
+        assert_eq!(Has { color: true, reactive: true, lines: true, ..Has::default() }.flags(), 512 + 256 + 2);
+        assert_eq!(Has { color: true, lines: true, ..Has::default() }.flags(), 256);
     }
 
     /// Waits for the pass, which is made on a thread of its own.
