@@ -2634,6 +2634,7 @@ fn note_call(desc: *const u8) -> u64 {
     crate::autores::upscaled();
     if read::<u8>(desc, 0x198) != 0 {
         crate::autores::camera_cut();
+        crate::rrraw::camera_cut();
     }
     SIZES.store(pack_sizes([render[0], render[1], upscale[0], upscale[1]]), Relaxed);
     if upscale[0] > 0 && render[0] > 0 {

@@ -55,7 +55,7 @@ pub(super) struct How {
 const FARTHEST: u32 = 3;
 
 /// `OMEGA_WATER_STEADY=0`: water is evened out with the title's own numbers.
-/// `OMEGA_WATER_RIPPLES=0`: hold all water as steady as the lamps.
+/// `OMEGA_WATER_RIPPLES=1`: keep more ripple detail away from lamps.
 ///
 /// Those hold the frame before to the nine rays around the pixel. A small lamp is met by one ray in
 /// dozens, so most frames none of the nine met it and what was known of it is thrown away: its
@@ -66,7 +66,7 @@ pub(super) fn how() -> How {
     static STEADIER: crate::playtest::Trial =
         crate::playtest::Trial::by_hand("water_steady", "OMEGA_WATER_STEADY", true);
     static KEEP_RIPPLES: crate::playtest::Trial =
-        crate::playtest::Trial::by_hand("water_ripples", "OMEGA_WATER_RIPPLES", true);
+        crate::playtest::Trial::by_hand("water_ripples", "OMEGA_WATER_RIPPLES", false);
     match (STEADIER.on(), KEEP_RIPPLES.on()) {
         (false, _) => AS_TITLE,
         (true, false) => STEADY,
@@ -87,6 +87,10 @@ pub(super) const BACK_BYTES: usize = 0x1e0;
 
 /// Presents without water after which what is kept is of another time.
 const FORGET: u64 = 3;
+
+pub(super) fn expired(present: u64, last: u64) -> bool {
+    present < last || present.saturating_sub(last) > FORGET
+}
 /// Frames of water between two looks at what became of it: the squares of 8 by 8 pixels with water,
 /// and those of them that had a frame before.
 const EVERY: u64 = 600;
@@ -241,7 +245,7 @@ pub(super) fn step<'a>(
         told(inputs.back, BACK_BYTES, 2, &mut words, |i| 24 + i)?,
     );
     // Only from here on is it this frame's turn.
-    let gone = present.saturating_sub(kept.last.swap(present, Relaxed)) > FORGET;
+    let gone = expired(present, kept.last.swap(present, Relaxed));
     let turn = kept.turn.fetch_add(1, Relaxed);
     let [next, last] = [turn & 1, turn & 1 ^ 1].map(|which| &kept.lights[which as usize]);
     words[5] = if gone { 0.0 } else { how.before }.to_bits();
@@ -354,6 +358,45 @@ pub(super) fn prepare() -> Result<(), &'static str> {
     pass().map(|_| ())
 }
 
+// Shared by water and opaque reflections. Coordinates are relative to this eye.
+macro_rules! reprojection {
+    () => { r#"
+bool previous_pixel(int2 p, float away, float3 eye[3], float4 back[3], float surface_part,
+                    out float2 to, out float projected_depth) {
+    // The nearest thing the rays of four pixels met. A mirrored thing moves as if it stood as far
+    // behind the water as its ray went.
+    float met = 0.0;
+    if (surface_part < 1.0) {
+        met = 10000.0;
+        [unroll]
+        for (uint i = 0u; i < 4u; ++i) {
+            int2 q = min(p + int2(i & 1u, i >> 1u), int2(extent) - 1);
+            float far = owners[q] != 0xffffffffu ? hit_in[q].x : 0.0;
+            if (far >= 0.0) met = min(met, far);
+        }
+    }
+    float2 at = (float2(p) + 0.5) / float2(extent) * float2(2.0, -2.0) + float2(-1.0, 1.0);
+    float3 way = float3(dot(eye[0], float3(at, 1.0)), dot(eye[1], float3(at, 1.0)), dot(eye[2], float3(at, 1.0)));
+    float4 surface = float4(way * away, 1.0);
+    projected_depth = dot(back[2], surface);
+    float4 place = float4(way * (away + met), 1.0);
+    float3 then = float3(dot(back[0], place), dot(back[1], place), dot(back[2], place));
+    to = 0.0;
+    if (!(then.z > 0.0) || !all(isfinite(then))) return false;
+    float2 ndc = then.xy / then.z;
+    if (surface_part > 0.0 && surface_part < 1.0) {
+        if (!(projected_depth > 0.0)) return false;
+        ndc = lerp(ndc, float2(dot(back[0], surface), dot(back[1], surface)) / projected_depth, surface_part);
+    }
+    if (!all(abs(ndc) < 1.0)) return false;
+
+    to = (ndc * float2(0.5, -0.5) + 0.5) * float2(extent) - 0.5;
+    return true;
+}
+"# };
+}
+pub(super) use reprojection;
+
 pub(super) const SOURCE: &str = concat!(
     r#"
 cbuffer Set : register(b0) {
@@ -386,6 +429,7 @@ RWTexture2D<float4> next : register(u2);
 RWBuffer<uint> tally : register(u3);
 "#,
     layers::own_ray!(),
+    reprojection!(),
     r#"
 // The group's pixels and three more on every side: their light by how much it counts, and whether
 // there is any.
@@ -424,22 +468,9 @@ float4 before(int2 p, float tone) {
         back[2] = float4(of[0].w, of[1].w, of[2].w, of[3].w);
     }
 
-    // The nearest thing the rays of four pixels met. A mirrored thing moves as if it stood as far
-    // behind the water as its ray went.
-    float met = 10000.0;
-    [unroll]
-    for (uint i = 0u; i < 4u; ++i) {
-        int2 q = min(p + int2(i & 1u, i >> 1u), int2(extent) - 1);
-        float far = owners[q] != 0xffffffffu ? hit_in[q].x : 0.0;
-        if (far >= 0.0) met = min(met, far);
-    }
-    float2 at = (float2(p) + 0.5) / float2(extent) * float2(2.0, -2.0) + float2(-1.0, 1.0);
-    float3 way = float3(dot(eye[0], float3(at, 1.0)), dot(eye[1], float3(at, 1.0)), dot(eye[2], float3(at, 1.0)));
-    float4 place = float4(way * (deep.x / (1.0 + deep.y - depth) + met), 1.0);
-    float3 then = float3(dot(back[0], place), dot(back[1], place), dot(back[2], place));
-    if (!all(isfinite(then)) || !(then.z > 0.0) || any(abs(then.xy) >= then.z)) return 0.0;
-
-    float2 to = (then.xy / then.z * float2(0.5, -0.5) + 0.5) * float2(extent) - 0.5;
+    float2 to;
+    float projected_depth;
+    if (!previous_pixel(p, deep.x / (1.0 + deep.y - depth), eye, back, 0.0, to, projected_depth)) return 0.0;
     float2 part = to - floor(to);
     float4 sum = 0.0;
     [unroll]

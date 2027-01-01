@@ -1,9 +1,10 @@
-//! One noisy reflection field, six independent RR histories. No game input.
+//! One noisy reflection field, five independent RR histories. No game input.
 use super::tests::{Fixture, READ, bytes_u16, bytes_u32, packed};
 use super::*;
 use crate::dlss::offline::{Frame, Offline};
 use crate::primitive::half_to_f32;
 use crate::rrraw::{
+    glow,
     harbour::{Random, V3, View, dot, unit},
     hit::{self, Camera},
     reuse,
@@ -68,7 +69,35 @@ fn project(d: V3, [right, up, ahead]: &[V3; 3], focal: f32) -> [f32; 2] {
     [320.0 + dot(d, *right) * scale, 180.0 - dot(d, *up) * scale]
 }
 
+#[derive(Clone, Copy)]
+struct Lamp {
+    x: f32,
+    z: f32,
+    radius: f32,
+    extra: f32,
+}
+
+const ROOM: f32 = 0.0625;
+
+fn lamps() -> [Lamp; 3] {
+    // Disc diameters at the wall's nominal distance. Preserve each pane's
+    // integrated radiance above the room, including the projected area in truth().
+    [(-2.0, 4.6, 0.3f32), (0.0, 3.4, 0.6), (2.0, 2.2, 1.0)].map(|(x, z, degrees)| {
+        let radius = 12.0 * (degrees.to_radians() * 0.5).tan();
+        let extra = (8.0 - ROOM) * 0.72 * 1.24 / (std::f32::consts::PI * radius * radius);
+        Lamp { x, z, radius, extra }
+    })
+}
+
+#[derive(Clone, Copy)]
+struct Scene {
+    name: &'static str,
+    rough: [f32; 3],
+    lamps: Option<[Lamp; 3]>,
+}
+
 struct Floor {
+    rough: f32,
     d: V3,
     x: f32,
     to_wall: f32,
@@ -78,17 +107,19 @@ struct Floor {
 }
 
 impl Floor {
-    fn at(d: V3, reference: &[V3; 3], focal: f32) -> Self {
+    fn at(d: V3, reference: &[V3; 3], focal: f32, scene: Scene) -> Self {
         let far = -1.6 / d[2];
         // Paint the grid in the starting projection so joints stay on the floor during a turn.
         let [x, y] = project(d, reference, focal);
         let joint = x.rem_euclid(40.0) < 1.5 || y.rem_euclid(40.0) < 1.5;
         let spec = 0.04 + 0.96 * (1.0 + d[2]).powi(5);
+        let strip = ((y / 120.0) as usize).min(2);
         Self {
+            rough: scene.rough[strip],
             d,
             x: d[0] * far,
             to_wall: 12.0 - d[1] * far,
-            strip: ((y / 120.0) as usize).min(2),
+            strip,
             spec: if joint { spec * 0.25 } else { spec },
             albedo: if joint { 0.04 } else { 0.16 },
         }
@@ -100,7 +131,7 @@ impl Floor {
 
     // Two panes on the wall y = 12. Rays below the floor or away from
     // the wall see the dark room. Return incident light and distance.
-    fn ray(&self, h: V3) -> (f32, f32) {
+    fn ray(&self, h: V3, lamps: Option<&[Lamp; 3]>) -> (f32, f32) {
         let k = -2.0 * dot(self.d, h);
         let y = self.d[1] + k * h[1];
         let z = self.d[2] + k * h[2];
@@ -109,6 +140,13 @@ impl Floor {
         }
         let t = self.to_wall / y;
         let x = self.x + t * (self.d[0] + k * h[0]);
+        if let Some(lamps) = lamps {
+            let light = lamps
+                .iter()
+                .find(|lamp| (x - lamp.x).powi(2) + (t * z - lamp.z).powi(2) < lamp.radius.powi(2))
+                .map_or(ROOM, |lamp| ROOM + lamp.extra);
+            return (light, t.min(65504.0));
+        }
         let window = (x + 2.0).abs() < 0.36 && (t * z - 4.6).abs() < 0.62
             || (x - 2.0).abs() < 0.36 && (t * z - 2.2).abs() < 0.62;
         (if window { 8.0 } else { 0.0625 }, t.min(65504.0))
@@ -138,7 +176,7 @@ struct Pixel {
     motion: [f32; 2],
 }
 
-fn trace(now: &View, then: &View, reference: &[V3; 3], seed: u64) -> Vec<Pixel> {
+fn trace(scene: Scene, now: &View, then: &View, reference: &[V3; 3], seed: u64) -> Vec<Pixel> {
     let (axes, past) = (now.axes(), then.axes());
     across(
         W * H,
@@ -146,10 +184,10 @@ fn trace(now: &View, then: &View, reference: &[V3; 3], seed: u64) -> Vec<Pixel> 
             let x = (i % W) as f32 + 0.5 + now.jitter[0];
             let y = (i / W) as f32 + 0.5 + now.jitter[1];
             let d = now.way(&axes, x, y);
-            let floor = Floor::at(d, reference, now.focal);
-            let rough = ROUGH[floor.strip];
+            let floor = Floor::at(d, reference, now.focal, scene);
+            let rough = floor.rough;
             let h = facet(rough, rng.next(), rng.next());
-            let (light, hit) = floor.ray(h);
+            let (light, hit) = floor.ray(h, scene.lamps.as_ref());
             let a2 = rough.powi(4);
             let density = a2 / (std::f32::consts::PI * (1.0 + h[2] * h[2] * (a2 - 1.0)).powi(2));
             let pdf = density * h[2] / (4.0 * dot(d, h).abs().max(1e-6));
@@ -207,11 +245,7 @@ impl Surface {
     fn new(f: &mut Fixture, pixels: &[Pixel]) -> Self {
         let normal = oct([0.0, 0.0, 1.0]);
         let [r, g, b, _] = normal.to_le_bytes().map(|x| f32::from(x) / 255.0);
-        let ground = bytes_u32(
-            pixels
-                .iter()
-                .flat_map(|p| [r, g, b, ROUGH[p.floor.strip]].map(f32::to_bits)),
-        );
+        let ground = bytes_u32(pixels.iter().flat_map(|p| [r, g, b, p.floor.rough].map(f32::to_bits)));
         Self {
             rays: f.texture(
                 SIZE,
@@ -315,7 +349,14 @@ impl Surface {
             .collect()
     }
 
-    fn energy(&self, device: &ID3D12Device, pass: &ComputePass, light: &[f32], shared: bool) -> Vec<f32> {
+    fn energy(
+        &self,
+        device: &ID3D12Device,
+        pass: &ComputePass,
+        light: &[f32],
+        shared: bool,
+        glow: Option<(&ComputePass, &mut glow::Kept, &View, &[Pixel], u64)>,
+    ) -> Vec<f32> {
         let mut f = Fixture::on_device(device.clone());
         let samples = samples(&mut f, light);
         let target = f.texture(SIZE, DXGI_FORMAT_R32_UINT, 4, &vec![0; W * H * 4], UAV, true);
@@ -337,7 +378,24 @@ impl Surface {
             tint: 1.0,
         };
         let (reads, writes, words) = bindings(inputs, [packed(&target); 2], SIZE, params).unwrap();
-        f.dispatch(pass, &reads, &writes, &words, groups(SIZE, 16), OutputState::Uav);
+        if let Some((resolve, kept, now, pixels, frame)) = glow {
+            let distance = f.texture(
+                SIZE,
+                DXGI_FORMAT_R16G16_FLOAT,
+                4,
+                &halves(pixels.iter().map(|p| [p.hit, p.pdf])),
+                READ,
+                false,
+            );
+            let inputs = glow::Inputs {
+                camera: camera(now),
+                depth: &self.depth,
+                distance: &distance,
+            };
+            glow::dispatch(&mut f, [pass, resolve], kept, frame, 0, inputs, reads, writes, words);
+        } else {
+            f.dispatch(pass, &reads, &writes, &words, groups(SIZE, 16), OutputState::Uav);
+        }
         let read = f.read(&target, 4, UAV);
         f.run();
         read.u32_words()
@@ -345,38 +403,6 @@ impl Surface {
             .map(|&w| (w & 511) as f32 * 2f32.powi((w >> 27) as i32 - 24))
             .collect()
     }
-}
-
-fn steady(pixels: &[Pixel], light: &[f32], history: &[f32], now: &View, then: &View) -> Vec<f32> {
-    if history.is_empty() {
-        return light.to_vec();
-    }
-    pixels
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let (x, y) = (i % W, i / W);
-            let u = x as f32 + p.motion[0] + now.jitter[0] - then.jitter[0];
-            let v = y as f32 + p.motion[1] + now.jitter[1] - then.jitter[1];
-            if u < 0.0 || v < 0.0 || u >= (W - 1) as f32 || v >= (H - 1) as f32 {
-                return light[i];
-            }
-            let at = v as usize * W + u as usize;
-            let row = |j: usize| history[j] + u.fract() * (history[j + 1] - history[j]);
-            let was = row(at) + v.fract() * (row(at + W) - row(at));
-            let (mut sum, mut sq, mut count) = (0.0, 0.0, 0.0);
-            for yy in y.saturating_sub(3)..=(y + 3).min(H - 1) {
-                for &c in &light[yy * W + x.saturating_sub(3)..=yy * W + (x + 3).min(W - 1)] {
-                    sum += c;
-                    sq += c * c;
-                    count += 1.0;
-                }
-            }
-            let mean = sum / count;
-            let spread = (sq / count - mean * mean).abs().sqrt();
-            0.2 * light[i] + 0.8 * was.clamp(mean - spread, mean + spread)
-        })
-        .collect()
 }
 
 fn clean(
@@ -393,7 +419,7 @@ fn clean(
     let color = full(halves(pixels.iter().zip(light).map(|(p, &c)| grey(p.floor.shown(c)))));
     let albedo = full(halves(pixels.iter().map(|p| grey(p.floor.albedo))));
     let specular = full(halves(pixels.iter().map(|p| grey(p.floor.spec))));
-    let normals = full(halves(pixels.iter().map(|p| [0.0, 0.0, 1.0, ROUGH[p.floor.strip]])));
+    let normals = full(halves(pixels.iter().map(|p| [0.0, 0.0, 1.0, p.floor.rough])));
     let hit = f.texture(
         SIZE,
         DXGI_FORMAT_R16_FLOAT,
@@ -438,24 +464,55 @@ fn clean(
     })
 }
 
+// Integrate GGX half-vector density transformed to reflected directions,
+// then to wall area (cosine / distance squared). Equal-area spiral disc samples.
+fn lamp_truth(floor: &Floor, discs: &[[[f32; 2]; 64]; 3]) -> f32 {
+    let a2 = floor.rough.powi(4);
+    let mut sum = 0.0;
+    for &[x, z] in discs.iter().flatten() {
+        let to = [x - floor.x, floor.to_wall, z];
+        let inv = 1.0 / dot(to, to).sqrt();
+        let l = to.map(|x| x * inv);
+        let h = unit(std::array::from_fn(|i| l[i] - floor.d[i]));
+        let density = a2 / (std::f32::consts::PI * (1.0 + h[2] * h[2] * (a2 - 1.0)).powi(2));
+        sum += density * h[2] * l[1] * inv * inv / (4.0 * dot(l, h).max(1e-6));
+    }
+    sum * ((8.0 - ROOM) * 0.72 * 1.24 / 64.0)
+}
+
 // Reuse stratified sets of directions to keep trigonometry out of the
 // 512-ray inner loop. Each output pixel picks its set independently.
-fn truth(view: View, reference: &[V3; 3]) -> Vec<(usize, f32)> {
+fn truth(scene: Scene, view: View, reference: &[V3; 3]) -> Vec<(usize, f32)> {
     let mut random = Random::new(90210);
-    let sets = ROUGH.map(|rough| {
-        (0..128)
-            .map(|_| {
-                (0..512)
-                    .map(|j| {
-                        facet(
-                            rough,
-                            ((j % 16) as f32 + random.next()) / 16.0,
-                            ((j / 16) as f32 + random.next()) / 32.0,
-                        )
-                    })
-                    .collect::<Vec<_>>()
+    let discs = scene.lamps.map(|lamps| {
+        lamps.map(|lamp| {
+            std::array::from_fn(|i| {
+                let r = lamp.radius * ((i as f32 + 0.5) / 64.0).sqrt();
+                let (s, c) = (i as f32 * 2.3999631).sin_cos();
+                [lamp.x + r * c, lamp.z + r * s]
             })
-            .collect::<Vec<_>>()
+        })
+    });
+    // Deterministic quadrature for the dark wall, excluding all lamp light.
+    let wall = scene
+        .rough
+        .map(|rough| std::array::from_fn::<_, 256, _>(|i| facet(rough, (i as f32 + 0.5) / 256.0, i as f32 * 0.618034)));
+    let sets = scene.lamps.is_none().then(|| {
+        scene.rough.map(|rough| {
+            (0..128)
+                .map(|_| {
+                    (0..512)
+                        .map(|j| {
+                            facet(
+                                rough,
+                                ((j % 16) as f32 + random.next()) / 16.0,
+                                ((j / 16) as f32 + random.next()) / 32.0,
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
     });
     let axes = view.axes();
     across(
@@ -463,13 +520,29 @@ fn truth(view: View, reference: &[V3; 3]) -> Vec<(usize, f32)> {
         |i, rng| {
             let x = (i % WIDTH) as f32 + 0.5;
             let y = (i / WIDTH) as f32 + 0.5;
-            let floor = Floor::at(view.way(&axes, x / 1.5, y / 1.5), reference, view.focal);
-            let rays = &sets[floor.strip][(rng.next() * 128.0) as usize];
-            let light = rays.iter().map(|&h| floor.ray(h).0).sum::<f32>() / 512.0;
+            let floor = Floor::at(view.way(&axes, x / 1.5, y / 1.5), reference, view.focal, scene);
+            if let Some(discs) = &discs {
+                let visible = wall[floor.strip]
+                    .iter()
+                    .filter(|&&h| {
+                        let k = -2.0 * dot(floor.d, h);
+                        floor.d[1] + k * h[1] > 0.0 && floor.d[2] + k * h[2] > 0.0
+                    })
+                    .count();
+                let light = ROOM * visible as f32 / 256.0 + lamp_truth(&floor, discs);
+                return (floor.strip, floor.shown(light));
+            }
+            let rays = &sets.as_ref().unwrap()[floor.strip][(rng.next() * 128.0) as usize];
+            let light = rays.iter().map(|&h| floor.ray(h, None).0).sum::<f32>() / 512.0;
             (floor.strip, floor.shown(light))
         },
         801,
     )
+}
+
+fn display(c: f32) -> f32 {
+    let c = c.max(0.0) * 1.6;
+    (c / (1.0 + c)).powf(1.0 / 2.2)
 }
 
 fn save(name: &str, image: &[f32]) {
@@ -479,10 +552,7 @@ fn save(name: &str, image: &[f32]) {
     let mut raw = Vec::new();
     for row in image.chunks_exact(WIDTH) {
         raw.push(0);
-        raw.extend(row.iter().map(|&c| {
-            let c = c.max(0.0) * 1.6;
-            ((c / (1.0 + c)).powf(1.0 / 2.2) * 255.0) as u8
-        }));
+        raw.extend(row.iter().map(|&c| (display(c) * 255.0) as u8));
     }
     let mut buf = vec![0; zlib_rs::compress_bound(raw.len())];
     let (data, rc) = zlib_rs::compress_slice(&mut buf, &raw, zlib_rs::DeflateConfig::new(3));
@@ -518,6 +588,8 @@ struct Stats {
     truth: f64,
     pixels: usize,
     pairs: usize,
+    triples: usize,
+    spikes: usize,
     boxes: usize,
 }
 
@@ -534,6 +606,11 @@ impl Stats {
                 s.light += f64::from(c);
                 s.truth += f64::from(target);
                 s.pixels += 1;
+                if n > 0 && n + 1 < frames.len() {
+                    s.triples += 1;
+                    let beside = display(frames[n - 1][i].max(frames[n + 1][i]));
+                    s.spikes += usize::from(display(c) > beside + 0.1);
+                }
                 if n > 0 && truth[n - 1][i].0 == strip {
                     s.step += f64::from(c - frames[n - 1][i]).powi(2);
                     s.pairs += 1;
@@ -575,9 +652,25 @@ fn rrraw_the_floor_through_ray_reconstruction() {
         "", reuse::SOURCE);
     let mut random = Random::new(5);
     let shakes: Vec<_> = (0..32).map(|_| [random.next() - 0.5, random.next() - 0.5]).collect();
-    let names = ["own", "dots", "reuse", "reuse-dots", "steady", "reuse-steady"];
-    let mut own_ok = true;
-    for speed in [0.0f32, 2.0] {
+    let gather = fixture.pass(COUNTS_ROOT, glow::gather_helpers(), SOURCE);
+    let resolve = fixture.pass(glow::ROOT, PACKING, glow::SOURCE);
+    let names = ["own", "dots", "reuse", "reuse-dots", "glow"];
+    let mut glow_ok = true;
+    for (scene, speed) in [
+        Scene {
+            name: "windows",
+            rough: ROUGH,
+            lamps: None,
+        },
+        Scene {
+            name: "lamps",
+            rough: [0.2, 0.35, 0.5],
+            lamps: Some(lamps()),
+        },
+    ]
+    .into_iter()
+    .flat_map(|scene| [0.0f32, 2.0].map(|speed| (scene, speed)))
+    {
         let eye = |n: usize| View {
             size: [W, H],
             focal: 772.0,
@@ -601,56 +694,57 @@ fn rrraw_the_floor_through_ray_reconstruction() {
             f.run();
             (Offline::new(SIZE, OUT), picture, Vec::new())
         });
-        let mut history = [Vec::new(), Vec::new()];
+        let mut history = glow::Kept::new(device, SIZE).unwrap();
         for n in 0..FRAMES {
             let (now, then) = (eye(n), eye(n.saturating_sub(1)));
-            let pixels = trace(&now, &then, &reference, n as u64 + 1);
+            let pixels = trace(scene, &now, &then, &reference, n as u64 + 1);
             let own: Vec<_> = pixels.iter().map(|p| p.light).collect();
             let mut f = Fixture::on_device(device.clone());
             let surface = Surface::new(&mut f, &pixels);
             let reused = surface.share(&mut f, &share, &kept, &now, &pixels, &own, n as u64 + 10);
-            history = [
-                steady(&pixels, &own, &history[0], &now, &then),
-                steady(&pixels, &reused, &history[1], &now, &then),
-            ];
             let inputs = [
                 (&own, &plain, false),
                 (&own, &dots, false),
                 (&reused, &plain, true),
                 (&reused, &dots, true),
-                (&history[0], &plain, false),
-                (&history[1], &plain, true),
+                (&own, &gather, false),
             ];
             for ((cleaner, picture, frames), (rays, pass, shared)) in ways.iter_mut().zip(inputs) {
-                let light = surface.energy(device, pass, rays, shared);
+                let glow =
+                    std::ptr::eq(pass, &gather).then_some((&resolve, &mut history, &now, pixels.as_slice(), n as u64));
+                let light = surface.energy(device, pass, rays, shared, glow);
                 if let Some(image) = clean(cleaner, picture, &surface, &now, &pixels, &light, n + LAST >= FRAMES) {
                     frames.push(image);
                 }
             }
         }
-        let target: Vec<_> = (FRAMES - LAST..FRAMES).map(|n| truth(eye(n), &reference)).collect();
+        let target: Vec<_> = (FRAMES - LAST..FRAMES)
+            .map(|n| truth(scene, eye(n), &reference))
+            .collect();
         for (name, (_, _, frames)) in names.into_iter().zip(ways) {
-            save(&format!("floor-{speed}-{name}"), frames.last().unwrap());
-            for (rough, s) in ROUGH.into_iter().zip(Stats::measure(&frames, &target)) {
+            save(&format!("floor-{}-{speed}-{name}", scene.name), frames.last().unwrap());
+            for (rough, s) in scene.rough.into_iter().zip(Stats::measure(&frames, &target)) {
                 let error = (s.error / s.pixels as f64).sqrt();
                 let change = (s.step / s.pairs as f64).sqrt();
                 let boil = (s.boil / s.boxes as f64).sqrt();
                 let light = s.light / s.pixels as f64;
                 let truth = s.truth / s.pixels as f64;
                 let ratio = light / truth;
+                let spikes = s.spikes as f64 / s.triples as f64;
+                let scene = scene.name;
                 println!(
-                    "{speed} deg/s {name} rough {rough:.2} RMS error {error:.6} change {change:.6} boil {boil:.6} light {light:.6} truth {truth:.6} ratio {ratio:.4}"
+                    "{scene} {speed} deg/s {name} rough {rough:.2} RMS error {error:.6} change {change:.6} boil {boil:.6} light {light:.6} truth {truth:.6} ratio {ratio:.4} spikes {spikes:.7}"
                 );
                 assert!(
-                    [error, change, boil, light, truth, ratio]
+                    [error, change, boil, light, truth, ratio, spikes]
                         .into_iter()
                         .all(f64::is_finite)
                 );
-                if name == "own" {
-                    own_ok &= (ratio - 1.0).abs() <= 0.25;
+                if name == "glow" {
+                    glow_ok &= (ratio - 1.0).abs() <= 0.10;
                 }
             }
         }
     }
-    assert!(own_ok, "own rays differed from mean reference light by more than 25%");
+    assert!(glow_ok, "glow differed from mean reference light by more than 10%");
 }

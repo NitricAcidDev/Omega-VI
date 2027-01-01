@@ -45,9 +45,9 @@ pub(crate) struct PackedTarget<'a> {
     pub format: DXGI_FORMAT,
 }
 
-const ROOT: &str = "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=2))";
+pub(super) const ROOT: &str = "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=2))";
 
-const COUNTS_ROOT: &str = "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=3))";
+pub(super) const COUNTS_ROOT: &str = "RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0, numDescriptors=6), UAV(u0, numDescriptors=3))";
 
 pub(super) const PACKING: &str = r#"
 uint pack_title_rgb9e5(float3 color) {
@@ -60,6 +60,23 @@ uint pack_title_rgb9e5(float3 color) {
     uint3 m = asuint(mantissa) & 511u;
     uint exponent = (bias_bits << 4u) + 0x10000000u;
     return m.r | (m.g << 9u) | (m.b << 18u) | exponent;
+}
+
+float3 decode_normal(uint p) {
+    float2 o = float2(p & 0xfffu, (p >> 12) & 0xfffu) * (2.0 / 4095.0) - 1.0;
+    float z = 1.0 - abs(o.x) - abs(o.y);
+    float t = saturate(-z);
+    o.x += (o.x >= 0.0) ? -t : t;
+    o.y += (o.y >= 0.0) ? -t : t;
+    return normalize(float3(o.x, o.y, z));
+}
+
+float ray_rate(uint word, uint flags, float inv_rate) {
+    uint tag = (word >> 24u) & 3u;
+    float rt_scale = (flags & 4u) != 0u
+        ? exp2(float(4u - tag))
+        : ((flags & 8u) != 0u ? (4.0 / float(tag + 1u)) : inv_rate);
+    return (word & 0x80000000u) != 0u ? rt_scale : 1.0;
 }
 
 float tint_scale(uint flags) {
@@ -116,13 +133,13 @@ fn even_pass() -> Result<&'static ComputePass, &'static str> {
 /// them to the dark. The title spreads the rays over their neighbours behind this pass, which raw mode
 /// leaves out, and Ray Reconstruction keeps the lone bright pixels as dots that stick to the floor.
 /// Where the light around a pixel is in such dots, it takes most of its light from its surroundings.
-fn calms_dots() -> bool {
+pub(super) fn calms_dots() -> bool {
     static ON: crate::playtest::Trial = crate::playtest::Trial::by_hand("reflection_dots", "OMEGA_REFLECTION_DOTS", true);
     // The rough mean is a choice of its own for the same light.
     ON.on() && std::ptr::eq(energy_source(), SOURCE)
 }
 
-const DOTS: &str = "#define RR_DOTS 1\n";
+pub(super) const DOTS: &str = "#define RR_DOTS 1\n";
 
 fn dots_pass() -> Result<&'static ComputePass, &'static str> {
     static DOTS_PASS: OnceLock<Result<ComputePass, &'static str>> = OnceLock::new();
@@ -203,7 +220,8 @@ fn params<'a, const N: usize>(
 }
 
 /// Inputs must be compute-readable and both output bindings must be in unordered-access state.
-pub(crate) fn record(
+pub(super) fn record(
+    glow: Option<Result<super::glow::Inputs<'_>, &'static str>>,
     list: &HostList,
     inputs: Inputs<'_>,
     targets: [PackedTarget<'_>; 2],
@@ -213,11 +231,18 @@ pub(crate) fn record(
     serial: u64,
 ) -> Result<Option<WordReadback>, &'static str> {
     let half_rays = inputs.ray_grid != extent;
-    let planned = plan(inputs, targets, extent, params, count_words)?;
+    let blend = params.force_unit_factor;
+    let (reads, writes, words) = bindings(inputs, targets, extent, params)?;
     // Reuse the validated views while their title bindings are readable.
-    let [samples, rays, material, ..] = planned.reads;
+    let [samples, rays, material, ..] = reads;
     super::profile::look_opaque(list, [samples, rays, material], extent, half_rays, serial);
-    Ok(planned.record(list))
+    if blend == 0.0 && count_words.is_none() && let Some(view) = glow {
+        match view.and_then(|view| super::glow::record(list, view, extent, reads, writes, words)) {
+            Ok(()) => return Ok(None),
+            Err(why) => super::glow::fallback(why),
+        }
+    }
+    Ok(plan_bound(reads, writes, words, extent, intermediate_blend(blend), count_words)?.record(list))
 }
 
 pub(crate) struct Plan<'a> {
@@ -239,6 +264,13 @@ pub(crate) fn plan<'a>(
 ) -> Result<Plan<'a>, &'static str> {
     let blend = intermediate_blend(params.force_unit_factor);
     let (reads, writes, words) = bindings(inputs, targets, extent, params)?;
+    plan_bound(reads, writes, words, extent, blend, count_words)
+}
+
+fn plan_bound<'a>(
+    reads: [ReadView<'a>; 6], writes: [WriteView<'a>; 2], words: [u32; 12], extent: [u32; 2],
+    blend: bool, count_words: Option<u64>,
+) -> Result<Plan<'a>, &'static str> {
     let groups = groups(extent, 16);
     let pass = match (blend, count_words.is_some()) {
         (true, counts) => blended_pass(counts)?,
@@ -317,7 +349,7 @@ pub(super) fn tint_flags(scale: f32, enabled_bit: u32) -> Result<u32, &'static s
     Ok((mantissa << 8) | (u32::from(mantissa != 0) << enabled_bit))
 }
 
-fn bindings<'a>(
+pub(super) fn bindings<'a>(
     inputs: Inputs<'a>,
     targets: [PackedTarget<'a>; 2],
     extent: [u32; 2],
@@ -870,6 +902,7 @@ impl<'a> ReadView<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct WriteView<'a> {
     resource: Option<&'a ID3D12Resource>,
     format: DXGI_FORMAT,
@@ -1201,7 +1234,7 @@ fn uav_barrier(resource: &ID3D12Resource) -> D3D12_RESOURCE_BARRIER {
     }
 }
 
-const SOURCE: &str = r#"
+pub(super) const SOURCE: &str = r#"
 #if defined(RR_ROUGH_MEAN) || defined(RR_DOTS)
 #define RR_MEAN 1
 #endif
@@ -1231,6 +1264,9 @@ ByteAddressBuffer scales_buf : register(t4);
 ByteAddressBuffer frame_buf : register(t5);
 RWTexture2D<uint> lit : register(u0);
 RWTexture2D<uint> second_lit : register(u1);
+#ifdef RR_GLOW
+RWTexture2D<float4> neighbourhood : register(u2);
+#endif
 #ifdef RR_COUNT_WORDS
 RWBuffer<uint> word_counts : register(u2);
 groupshared uint counts_by_row[16];
@@ -1262,15 +1298,6 @@ uint hash_u32(uint x) {
     x *= 0x846ca68bu;
     x ^= x >> 16;
     return x;
-}
-
-float3 decode_normal(uint p) {
-    float2 o = float2(p & 0xfffu, (p >> 12) & 0xfffu) * (2.0 / 4095.0) - 1.0;
-    float z = 1.0 - abs(o.x) - abs(o.y);
-    float t = saturate(-z);
-    o.x += (o.x >= 0.0) ? -t : t;
-    o.y += (o.y >= 0.0) ? -t : t;
-    return normalize(float3(o.x, o.y, z));
 }
 
 uint pack_n10(float3 n) {
@@ -1417,11 +1444,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 
     bool filled = own_word != 0xffffffffu && (own_word & 0x20000000u) != 0u;
     bool valid_roughness = tile_yr[(gtid.y + 8u) * 32u + gtid.x + 8u].y >= 0.0;
-    uint tag = (own_word >> 24u) & 3u;
-    float rt_scale = (flags & 4u) != 0u
-        ? exp2(float(4u - tag))
-        : ((flags & 8u) != 0u ? (4.0 / float(tag + 1u)) : inv_rate);
-    float rate_scale = (own_word & 0x80000000u) != 0u ? rt_scale : 1.0;
+    float rate_scale = ray_rate(own_word, flags, inv_rate);
     bool force_unit_factor = (flags & 64u) != 0u;
 #ifdef RR_EVEN
     bool has_traced = tile_first != 0xffffffffu;
@@ -1430,6 +1453,9 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #endif
     if (!has_traced || !valid_params || force_unit_factor) {
         if (own_inside) {
+#ifdef RR_GLOW
+            neighbourhood[dtid.xy] = float4(0, 0, 0, -1);
+#endif
             float scale = !valid_params && valid_roughness && !force_unit_factor ? rate_scale : 1.0;
             float3 raw = own_rgb;
             if (scale != 1.0) {
@@ -1569,6 +1595,9 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     uint wy = gtid.y + 4u;
     float2 yr0 = tile_yr[ly * 32u + lx];
     if (!valid_roughness) {
+#ifdef RR_GLOW
+        neighbourhood[dtid.xy] = float4(0, 0, 0, -1);
+#endif
         store_sample(dtid.xy, filled ? 0.0 : own_rgb);
         return;
     }
@@ -1624,8 +1653,12 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
 #ifdef RR_MEAN
             if (wide > 0.0) {
                 uint2 c = tile_rgb[ny * 32u + nx];
-                mean += float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), 1.0)
-                    / (1.0 + s1 * tile_yr[ny * 32u + nx].x);
+                float4 tap = float4(f16tof32(c.x), f16tof32(c.x >> 16), f16tof32(c.y), 1.0);
+#ifdef RR_GLOW
+                mean += tap;
+#else
+                mean += tap / (1.0 + s1 * tile_yr[ny * 32u + nx].x);
+#endif
             }
 #endif
         }
@@ -1642,9 +1675,15 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     float3 result = weighted * factor;
 #ifdef RR_DOTS
     // How much of the light around is in lone pixels.
-    wide *= dots.y > 0.0 ? smoothstep(0.04, 0.16, dots.x / dots.y) : 0.0;
+    float share = dots.y > 0.0 ? smoothstep(0.04, 0.16, dots.x / dots.y) : 0.0;
+#ifdef RR_GLOW
+    // Keep scene light independent of the exposure and ray rate used to show this frame.
+    neighbourhood[dtid.xy] = mean.a > 0.0 ? float4(mean.rgb / mean.a, share) : float4(0, 0, 0, -1);
+#else
+    wide *= share;
 #endif
-#ifdef RR_MEAN
+#endif
+#if defined(RR_MEAN) && !defined(RR_GLOW)
     if (wide > 0.0 && mean.a > 0.0 && sum_w2 > 0.0) {
         float3 m = mean.rgb / mean.a;
         // Reconstruct the second-stage weighted luminance using
@@ -2044,12 +2083,12 @@ pub(super) mod tests {
         ((exponent + 15) << 6) | ((exponent + 15) << 17) | ((exponent + 15) << 27)
     }
 
-    struct EnergyTextures {
+    pub(in super::super) struct EnergyTextures {
         samples: ID3D12Resource,
         rays: ID3D12Resource,
         material: ID3D12Resource,
         exposure: ID3D12Resource,
-        targets: [ID3D12Resource; 2],
+        pub(in super::super) targets: [ID3D12Resource; 2],
         extent: [u32; 2],
     }
 
@@ -2062,7 +2101,7 @@ pub(super) mod tests {
             Self::grid(f, [samples.len() as u32, 1], &samples, rays, roughness)
         }
 
-        fn grid(
+        pub(in super::super) fn grid(
             f: &mut Fixture,
             extent: [u32; 2],
             colors: &[u32],
@@ -2147,7 +2186,7 @@ pub(super) mod tests {
             );
         }
 
-        fn inputs(&self) -> Inputs<'_> {
+        pub(in super::super) fn inputs(&self) -> Inputs<'_> {
             Inputs {
                 samples: &self.samples,
                 shared: false,
@@ -2179,7 +2218,7 @@ pub(super) mod tests {
         }
     }
 
-    fn red(word: u32) -> f32 {
+    pub(in super::super) fn red(word: u32) -> f32 {
         (word & 0x1ff) as f32 * 2.0f32.powi((word >> 27) as i32 - 24)
     }
 

@@ -1,6 +1,8 @@
 // Ported from larp-more-better v0.8.1 (GPL-3.0-or-later); the raw reflections are Beer by Foxhound's.
 #![allow(dead_code)] // Beer RR's hooked title route is not carried over; its state machine is shared.
 mod calm;
+mod glow;
+pub(crate) use glow::camera_cut;
 pub(crate) mod distance;
 pub(crate) mod energy;
 pub(crate) mod guides;
@@ -921,14 +923,16 @@ struct Opaque {
     scales: ConstantSlice<8>,
     frame: ConstantSlice<FRAME_BYTES>,
     extent: [u32; 2],
-    /// What the sharing of rays needs besides, where it is on ([`reuse`]).
+    glow: bool,
+    /// The trace inputs shared by ray reuse and glow.
     share: Option<Result<Share, &'static str>>,
 }
 
 struct Share {
+    camera: Option<hit::Camera>,
     trace: reuse::Trace,
     depth: Bound,
-    eye: ConstantSlice<{ calm::EYE_BYTES }>,
+    eye: Option<ConstantSlice<{ calm::EYE_BYTES }>>,
 }
 
 fn share(list: &HostList, lookup: Lookup<'_>, frame: BootFrame, extent: [u32; 2]) -> Result<Share, &'static str> {
@@ -936,21 +940,25 @@ fn share(list: &HostList, lookup: Lookup<'_>, frame: BootFrame, extent: [u32; 2]
         return Err("the rays are not traced at the full size");
     }
     let depth = input(lookup, DEPTH, "the depth is not bound")?;
-    let eye = resolve_gpu_constant_slice(list, lookup(WATER_EYE.0, WATER_EYE.1))
-        .ok_or("the view has no usable backing")?;
+    let eye = if reuse::on() {
+        resolve_gpu_constant_slice(list, lookup(WATER_EYE.0, WATER_EYE.1))
+    } else {
+        None
+    };
     // Its stamp tells the card whether what is in it is this frame's.
-    let trace = seen().boot_views.iter()
+    let (trace, camera) = seen().boot_views.iter()
         .find(|view| view.generation == frame.generation && view.depth == *depth.resource() && view.render == extent)
-        .map(|view| reuse::Trace {
+        .map(|view| (reuse::Trace {
             distance: view.distance.clone(), words: view.owners.clone(), stamp: view.stamp.clone(), clock: view.clock.clone(),
-        })
+        }, view.captures.iter().find(|c| c.frame == frame).and_then(|c| c.camera)))
         .ok_or("no trace of this view was seen yet")?;
-    Ok(Share { trace, depth, eye })
+    Ok(Share { trace, depth, eye, camera })
 }
 
 /// Lends the pixels their neighbours' rays, ahead of the pass that weighs the light and on its list:
 /// that one's inputs are readable. The picture with the light.
 fn record_share(list: &HostList, opaque: &Opaque, share: &Share) -> Result<Arc<reuse::Kept>, &'static str> {
+    let eye = share.eye.as_ref().ok_or("the view has no usable backing")?;
     let kept = reuse::kept(opaque.extent)?;
     let _readable = readable(list, [(&share.depth.copy, share.depth.binding)])?;
     reuse::plan(&kept, reuse::Inputs {
@@ -963,7 +971,7 @@ fn record_share(list: &HostList, opaque: &Opaque, share: &Share) -> Result<Arc<r
         exposure_srv: opaque.exposure.srv(),
         scales: opaque.scales.energy([0]),
         tone: opaque.frame.energy([0x190]),
-        eye: share.eye.energy(calm::EYE_AT),
+        eye: eye.energy(calm::EYE_AT),
     }, opaque.extent)?.record(list);
     Ok(kept)
 }
@@ -986,8 +994,9 @@ fn opaque(list: &HostList, lookup: Lookup<'_>, token: Token, boot: Option<BootFr
         .ok_or("the energy scale constants have no usable backing")?;
     let frame = resolve_gpu_constant_slice(list, lookup(FRAME.0, FRAME.1))
         .ok_or("the frame constants have no usable backing")?;
-    let share = boot.filter(|_| reuse::on()).map(|boot| share(list, lookup, boot, extent));
-    Ok(Opaque { samples, rays, title_rays, material, exposure, outputs, scales, frame, extent, share })
+    let glow = glow::on();
+    let share = boot.filter(|_| reuse::on() || glow).map(|boot| share(list, lookup, boot, extent));
+    Ok(Opaque { samples, rays, title_rays, material, exposure, outputs, scales, frame, extent, glow, share })
 }
 
 struct Readable<'a> {
@@ -1046,12 +1055,21 @@ fn record_energy(list: &HostList, token: Token, opaque: &Opaque, boot: Option<Bo
     let _readable = readable(list, reads.into_iter().chain(rays))?;
     let fault = state::fault();
     let ray_grid = trace_grid(opaque.extent);
-    let shared = opaque.share.as_ref().and_then(|share| {
+    let shared = opaque.share.as_ref().filter(|_| reuse::on()).and_then(|share| {
         let shared = share.as_ref().map_err(|&why| why).and_then(|share| record_share(list, opaque, share));
         reuse::note(shared.as_ref().map(|_| ()).map_err(|&why| why));
         shared.ok()
     });
+    let glow = opaque.glow.then(|| {
+        let view = opaque.share.as_ref().ok_or("no opaque motion inputs")?.as_ref().map_err(|&why| why)?;
+        let camera = view.camera.ok_or("no current trace camera for motion")?;
+        let access = readable(list, [(&view.depth.copy, view.depth.binding)])?;
+        Ok::<_, &'static str>((glow::Inputs {
+            camera, depth: view.depth.resource(), distance: &view.trace.distance,
+        }, access))
+    });
     let readback = energy::record(
+        glow.as_ref().map(|g| g.as_ref().map(|(inputs, _)| *inputs).map_err(|&why| why)),
         list,
         energy::Inputs {
             samples: shared.as_ref().map_or(opaque.samples.resource(), |shared| &shared.light),
@@ -1569,6 +1587,9 @@ fn prepare() {
     made(HostPass::Energy, energy::prepare());
     made(HostPass::Water, layers::prepare());
     made(HostPass::Alpha, layers::prepare());
+    if let Err(why) = glow::prepare() {
+        glow::fallback(why);
+    }
     if let Err(why) = calm::prepare() {
         tracing::warn!("raw reflections: water keeps single rays: {why}");
     }
@@ -1840,6 +1861,7 @@ fn drop_held() {
     hit::clear();
     guides::clear();
     calm::clear();
+    glow::clear();
     reuse::clear();
     let mut seen = seen();
     seen.rays.clear();
