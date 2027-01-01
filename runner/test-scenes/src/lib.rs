@@ -6,9 +6,9 @@
 //!
 //! - `OMEGA_TEST_SCENES`: the folder with the scene files.
 //! - `OMEGA_TEST_SCENE`: the scene to show, by its file name.
-//! - `OMEGA_TEST_SCENE_BENCH=1`: VIrage flies the camera and sets the hour and the weather; only
-//!   the props are placed. Without it the plugin does all of that, and Ctrl+Shift with Page Down,
-//!   Page Up, Home and End changes scenes.
+//! - `OMEGA_TEST_SCENE_BENCH=0`: the plugin controls the camera and hour, including in A/B tests.
+//!   Ctrl+Shift with Page Down, Page Up, Home and End changes scenes. The external-camera mode
+//!   (`1`) cannot work under VIrage's direct boot because ViceHook gets no script tick.
 //! - `OMEGA_TEST_SCENE_STATUS`: a file that says what was placed, for the launcher and for people.
 
 // Public for the tests and so that nothing in it counts as unused.

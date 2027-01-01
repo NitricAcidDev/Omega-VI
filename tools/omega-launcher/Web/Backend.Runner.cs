@@ -158,7 +158,7 @@ internal sealed partial class Backend
     /// Apply launcher-selected environment switches to the next runner launch.
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
-        InitializeDefaultSettings();
+        if (!testing) InitializeDefaultSettings();
         RunnerEnvironment.Apply(start, fileValues);
         // The owner's own builds measure their switches while the game is played, unless turned off.
         if (Launcher.IsDeveloper && !fileValues.ContainsKey("OMEGA_ENV_OMEGA_PLAY_TEST"))
@@ -276,7 +276,7 @@ internal sealed partial class Backend
 
     private object? LaunchPreview(bool shadersOnly, bool viMpBrowser = false, bool keroseneSession = false,
         string? keroseneSave = null, string? lobbyCode = null, bool sandbox = false, bool openKeroseneLobby = false,
-        bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null, string? testScene = null)
+        bool soloSandbox = false, bool singleDirect = false, BenchmarkPlan? benchmark = null, ScenePlan? testScene = null)
     {
         // A PortWatch benchmark runs as its own console whatever the player has chosen.
         bool seriesX = benchmark?.Board?.SeriesX ?? settings.SeriesX;
@@ -378,7 +378,7 @@ internal sealed partial class Backend
         start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
         if (!shadersOnly && PreviewDefaultsPath(exe, seriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
-        SyncFile();
+        if (!testing) SyncFile();
         if (!shadersOnly)
         {
             start.Environment["OMEGA_PHOTOS_DIR"] = fileValues.GetValueOrDefault("OMEGA_PHOTOS_DIR", "");
@@ -473,7 +473,8 @@ internal sealed partial class Backend
             }
         }
         ApplyAdvancedEnvironment(start);
-        if (!shadersOnly && !viMpBrowser) start = WithPreviewLimits(start);
+        // The picker and automatic close need the runner's window, not the limits helper's process.
+        if (!shadersOnly && !viMpBrowser && testScene?.Folder is null) start = WithPreviewLimits(start);
         if (Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_DRY_RUN") == "1")
         {
             Directory.CreateDirectory(StateDir);
@@ -488,7 +489,22 @@ internal sealed partial class Backend
             return null;
         }
         // Single player only: a multiplayer session or a benchmark never has VISE beside the runner.
-        if (PrepareVise(slot, storyStart && !viMp && benchmark is null) is { } viseError) return new { toast = viseError };
+        if (PrepareVise(slot, storyStart && !viMp && benchmark is null && testScene is null) is { } viseError) return new { toast = viseError };
+        if (testScene is not null)
+        {
+            try
+            {
+                PrepareTestScene(start, slot, exe, testScene, catalog);
+                LockSandboxAchievements(start);
+                if (testScene.Folder is { } run) sceneRun = RunSceneGame(start, run, testScene);
+                else TrackRun(start);
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                return new { toast = "Could not open the test scene. " + e.Message };
+            }
+        }
         if (benchmark is not null)
         {
             benchmarkRun = TrackBenchmark(start, benchmark, exe, catalog);
@@ -507,8 +523,7 @@ internal sealed partial class Backend
             return null;
         }
         if (storyStart) ImportMeritline();
-        // A test scene has a mods folder of its own, so the player's mods stay as they are.
-        if (testScene is null && !TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
+        if (!TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
             CopyPreviewSaves(exe, Path.Combine(OmegaPaths.Root, LegacyNames.OldStorageFolder, "data"), storySaves);
@@ -539,12 +554,11 @@ internal sealed partial class Backend
         {
             try
             {
-                if (testScene is null) PrepareSoloSandbox(start, exe, storySaves, repo);
-                else PrepareTestScene(start, slot, exe, storySaves, repo, testScene);
+                PrepareSoloSandbox(start, exe, storySaves, repo);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                return new { toast = (testScene is null ? "Could not open Sandbox. " : "Could not open the test scene. ") + e.Message };
+                return new { toast = "Could not open Sandbox. " + e.Message };
             }
         }
         if (sandbox || soloSandbox) LockSandboxAchievements(start);

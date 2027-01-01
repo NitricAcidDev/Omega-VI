@@ -28,6 +28,12 @@ internal static class Program
         // One taskbar button for the launcher and its update window (a copy of this exe elsewhere).
         Taskbar.ClaimAppId();
         ApplicationConfiguration.Initialize();
+        // Automated starts only read an existing installation. Skip migrations and runner cleanup.
+        if (Web.WebLauncher.IsTest(args))
+        {
+            Application.Run(new Web.WebLauncher(args));
+            return;
+        }
         // The update window, run from a copy of this launcher (Web/UpdateWindow.cs).
         if (args.Contains("--update", StringComparer.OrdinalIgnoreCase))
         {

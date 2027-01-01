@@ -1,6 +1,6 @@
 {
   "name": "water-balcony",
-  "about": "Lamps on the river at 22:00 from the balcony on Starfish Island, then a pan across the river from the marina to the mainland shore. Raw off is the reference; water_calm alone, and with water_steady.",
+  "about": "Hold for 12 s low over open water, then pan from the downtown towers to the marina lights over 20 s. At 22:00, compare Raw off, Raw on with both water filters off, calm alone, then calm with steady.",
   "track": "water-balcony.toml",
   "routeSeconds": 32,
   "runs": 2,
@@ -9,6 +9,7 @@
   "settings": {"frame_generation": "off", "ray_reconstruction": "on"},
   "variants": [
     { "name": "raw-off", "settings": { "raw_reflections": "off" } },
+    { "name": "raw-on", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "0", "OMEGA_WATER_STEADY": "0" } },
     { "name": "calm", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "0" } },
     { "name": "steady", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "1" } }
   ],
@@ -16,5 +17,5 @@
     { "name": "still", "at": 6, "count": 16 },
     { "name": "pan", "at": 20, "count": 16 }
   ],
-  "score": {"region": [0.0, 0.3, 1.0, 0.8]}
+  "score": {"region": [0.0, 0.45, 1.0, 0.92]}
 }

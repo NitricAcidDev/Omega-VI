@@ -132,6 +132,14 @@ internal sealed partial class Backend
     {
         string title = SaveTitleDirectory(game);
         string saves = SoloSandboxSaves(title);
+        SeedSoloSandbox(title, saves, storyData, checkout);
+        SyncSoloSandboxProfile(title, storyData);
+        start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
+        start.Environment["OMEGA_MODE_PLAYTIME_DIR"] = Path.GetDirectoryName(saves)!;
+    }
+
+    private static void SeedSoloSandbox(string title, string saves, string storyData, string? checkout)
+    {
         if (!Directory.Exists(saves))
         {
             var (checkpoint, source) = SoloSandboxDefault(checkout, title) is { } preset
@@ -154,9 +162,6 @@ internal sealed partial class Backend
                 RemoveTemporaryGameSession(pending);
             }
         }
-        SyncSoloSandboxProfile(title, storyData);
-        start.Environment["OMEGA_COOP_SAVE_DIR"] = saves;
-        start.Environment["OMEGA_MODE_PLAYTIME_DIR"] = Path.GetDirectoryName(saves)!;
     }
 
     /// Story and Sandbox share one player: the game's settings (SettingsProfileSettings, the

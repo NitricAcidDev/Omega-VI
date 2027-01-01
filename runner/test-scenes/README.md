@@ -2,8 +2,9 @@
 
 A ViceHook plugin that places props in front of a fixed camera, to look at one graphics problem with
 the same picture every time. The runner build puts it in the runner's `test-scenes` folder. It loads
-only when the launcher asks for a scene: from the Benchmark page (**Test scenes**), or in an A/B test
-([bench/README.md](../../bench/README.md)). Neither uses the player's saves or mods.
+only when the launcher asks for a scene from the Benchmark page (**Test scenes**), with
+`--test-scene <id>`, or in a [scene A/B test](../../bench/README.md#test-scenes).
+Each uses a throwaway Sandbox copy with ViceHook and the plugin.
 
 By hand, with Ctrl and Shift held: Page Down and Page Up change the scene, Home starts it again, End
 gives the player their character back.
@@ -22,6 +23,10 @@ One text file in `scenes`; its name is the scene's id. Lines are `name = value`,
 | `still`, `slide`, `speed` | Seconds the camera holds still, seconds it slides to the right, and m/s. |
 | `prop` | `model\|another ; right, ahead, up ; options` |
 | `vehicle` | The same for a vehicle. |
+
+Prop scenes do not work in VIrage benchmarks. VIrage's direct boot gives ViceHook no script tick.
+The launcher uses `OMEGA_TEST_SCENE_BENCH=0` even for A/B tests. The plugin sets the camera, hour,
+weather and wind. Its `ready` report starts the shot clock after placement.
 
 The first model of a list that this game has is used. The place is that of the prop's middle, in
 metres from the camera's start, so a scene can stand in the air with the city behind it: no traffic,

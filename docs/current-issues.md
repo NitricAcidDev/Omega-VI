@@ -27,17 +27,20 @@ switching and a replay with current settings and with a preset.
 ## Graphics test scenes (31 December)
 
 `runner/test-scenes` places props in front of a fixed camera (glass, foliage, chrome, light strips, wet
-floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page. The
-plugin, its tests, the launcher and its checks pass; **no scene has been run in the game yet**.
+floor, fine lines, sun shadows), for A/B tests (`bench/README.md`) and by hand from the Benchmark page.
+VIrage's direct boot runs no game script. ViceHook reports “still no script tick”, so the plugin never
+starts there. `--test-scene` and scene A/B tests now use a throwaway Sandbox and the plugin's camera
+(`OMEGA_TEST_SCENE_BENCH=0`). The launcher watches `scene.txt` and reads base FPS and frame time from
+`game-stderr.log` after placement. This path still needs a build and an in-game check.
 Two parts come with the next runner update: saving the pictures an A/B test scores (`OMEGA_SHOTS_FILE`),
 without which a test gives FPS only, and the switches some tests compare (`OMEGA_REFLECTION_DOTS`,
 `OMEGA_RAW_GAME_FILTER`, `OMEGA_RR_LIGHT_LINES`, `OMEGA_SUN_LOW_UP`, `OMEGA_SUN_ROOMS`, `OMEGA_WATER_STEADY`), which do nothing until then.
 Left to check:
 
-1. By hand: Benchmark page, Glass. Does ViceHook make the props, is the camera right, do the keys work?
-2. `scene-glass.json`: does the plugin get script time in VIrage's own start of the story (`scene.txt`
-   says `ready`), and does VIrage accept a run with ViceHook loaded?
-3. Every scene's first pictures: move props that hide each other; `scene.txt` has their sizes.
+1. `cargo test` in `runner/test-scenes`, the launcher tests, a runner build.
+2. Start `--test-scene glass --out <folder>`. Check the Player picker, `state = ready`, camera and keys.
+3. Run `scene-glass.json`. Check both bursts, play-log averages, automatic close and scoring.
+4. Check rain in `scene-wet-floor.json` and move any obscured props using the sizes in `scene.txt`.
 
 ## Single sounds cut out (30 December)
 

@@ -702,15 +702,36 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         string status = Path.Combine(slot, "status.txt");
         File.WriteAllText(status, "state = ready\nplaced = 9\n");
         var asked = new System.Diagnostics.ProcessStartInfo();
-        TestScenes.Ask(asked, slot, "glass", status, benchmark: true);
-        Check(asked.Environment["OMEGA_TEST_SCENE"] == "glass" && asked.Environment["OMEGA_TEST_SCENE_BENCH"] == "1" &&
-            TestScenes.Problem(status) is not null, "an earlier run's status does not count");
-        File.WriteAllText(status, "state = ready\nplaced = 9\nmissing = a|b\n");
-        Check(TestScenes.Problem(status) is null, "a scene with a missing prop still counts");
+        asked.Environment["OMEGA_TEST_SCENE_BENCH"] = "1";
+        asked.Environment["VIRAGE_AUTO"] = "1";
+        VirageRun.PrepareBenchmark(asked);
+        TestScenes.Ask(asked, slot, "glass", status);
+        Check(asked.Environment["OMEGA_TEST_SCENE"] == "glass" && asked.Environment["OMEGA_TEST_SCENE_BENCH"] == "0" &&
+            asked.Environment["OMEGA_SINGLE_MODE"] == "sandbox" && asked.Environment["OMEGA_SINGLE_DIRECT"] == "1" &&
+            asked.Environment["OMEGA_START_MENU"] == "0" && !asked.Environment.ContainsKey("VIRAGE_AUTO"),
+            "the Sandbox scene uses the plugin's camera without VIrage");
+        Check(asked.Environment["OMEGA_TEST_SCENE_STATUS"] == status && !File.Exists(status), "an earlier status does not count");
+        File.WriteAllText(status, "state = ready\nscene = glass\nplaced = 9\nmissing = a|b\n");
+        Check(TestScenes.ReadStatus(status, "glass") == ("ready", null), "a scene with a missing prop still counts");
+        Check(TestScenes.ReadStatus(status, "chrome").Problem is not null, "a different scene does not count");
         File.WriteAllText(status, "state = placing\nplaced = 0\n");
-        Check(TestScenes.Problem(status) is not null, "a scene still being placed is no result");
-        File.WriteAllText(status, "state = ready\nplaced = 0\n");
-        Check(TestScenes.Problem(status) is not null, "a scene with nothing in it is no result");
+        Check(TestScenes.ReadStatus(status, "glass") == ("placing", null), "shots wait for placement");
+        File.WriteAllText(status, "state = ready\nscene = glass\nplaced = 0\n");
+        Check(TestScenes.ReadStatus(status, "glass").Problem is not null, "a scene with nothing in it is no result");
+        File.WriteAllText(status, "state = failed\nreason = no camera\n");
+        Check(TestScenes.ReadStatus(status, "glass").Problem == "no camera", "a plugin failure stops the wait");
+
+        var meter = new TestScenes.Meter();
+        meter.Add("INFO larp_gpu::host: 60.0 fps, 16.7 ms/frame (loading), 47 draws/frame", false);
+        Check(meter.AtPicker && meter.Samples == 0, "the picker is visible but not timed");
+        meter.Add("INFO larp_gpu::host: 40.0 fps, 25.0 ms/frame (world), 2000 draws/frame", false);
+        meter.Add("INFO larp_gpu::host: 60.0 fps, 16.7 ms/frame (fade), 47 draws/frame", false);
+        Check(!meter.AtPicker, "no more Enter presses once the world has loaded");
+        meter.Add("INFO larp_gpu::host: times between presents over 40 frames: shortest 16.0 ms", true);
+        meter.Add("INFO larp_gpu::host: 40.0 fps, 25.0 ms/frame (5.0 ms preparing: copies 0.1 ms 0.2 MB), 2134 draws/frame; dropped per frame: 0", true);
+        meter.Add("INFO larp_gpu::host: 50.0 fps, 20.0 ms/frame (on the GPU), 2000 draws/frame", true);
+        Check(meter.Samples == 2 && meter.AverageFps == 45 && meter.AverageMs == 22.5,
+            "scene averages use just the runner's frame reports after ready");
     }
     finally { Directory.Delete(slot, recursive: true); }
 }

@@ -47,6 +47,23 @@ internal sealed partial class WebLauncher : Form
     public WebLauncher(string[] args)
     {
         this.args = args;
+        if (IsTest(args))
+        {
+            backend = new Backend(this, testing: true);
+            ShowInTaskbar = false;
+            Shown += async (_, _) =>
+            {
+                Hide();
+                try { Environment.ExitCode = await RunTest(); }
+                catch (Exception error)
+                {
+                    Console.Error.WriteLine(error.Message);
+                    Environment.ExitCode = 1;
+                }
+                finally { Close(); }
+            };
+            return;
+        }
         ShowVersionInTitle();
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
@@ -319,7 +336,6 @@ internal sealed partial class WebLauncher : Form
                 loading.Hide();
                 reloadAttempted = false;
                 Screenshots();
-                AbTest();
                 return;
             }
             if (cmd == "startupFailed")
@@ -378,22 +394,20 @@ internal sealed partial class WebLauncher : Form
         if (pageReady) Post(new { @event = name, data });
     }
 
-    private bool abStarted;
+    internal static bool IsTest(string[] args) => args.Contains("--ab-test", StringComparer.OrdinalIgnoreCase)
+        || args.Contains("--test-scene", StringComparer.OrdinalIgnoreCase);
 
-    /// `--ab-test <test.json> [--variants a,b] [--out <folder>]`: runs an A/B test (bench/README.md),
-    /// then closes. The exit code and the folder are in benchmarks\ab-last.json too.
-    private async void AbTest()
+    /// --test-scene opens one Sandbox copy. --ab-test runs the variants in a test file.
+    private async Task<int> RunTest()
     {
-        int at = Array.FindIndex(args, a => a.Equals("--ab-test", StringComparison.OrdinalIgnoreCase));
-        if (at < 0 || at + 1 >= args.Length || abStarted) return;
-        abStarted = true;
         string? Option(string name)
         {
             int i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         }
-        Environment.ExitCode = await backend.RunAbTest(args[at + 1], Option("--variants"), Option("--out"));
-        Close();
+        if (Option("--test-scene") is { } scene)
+            return await backend.RunTestScene(scene, Option("--out")) is null ? 0 : 1;
+        return Option("--ab-test") is { } file ? await backend.RunAbTest(file, Option("--variants"), Option("--out")) : 2;
     }
 
     internal bool ScreenshotMode => args.Contains("--screenshot", StringComparer.OrdinalIgnoreCase);

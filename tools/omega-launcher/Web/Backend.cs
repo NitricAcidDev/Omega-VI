@@ -28,15 +28,19 @@ internal sealed partial class Backend
     private Settings lastSaved;
     private Dictionary<string, string> fileValues;
 
-    public Backend(WebLauncher window)
+    private readonly bool testing;
+
+    public Backend(WebLauncher window, bool testing = false)
     {
         this.window = window;
+        this.testing = testing;
         settings = lastSaved = Normalize(ReadSettings());
         if (string.IsNullOrWhiteSpace(settings.Folder) && FindLocalGame() is { } found)
             settings = settings with { Folder = found };
         fileValues = [];
-        MigrateRenamedKeys();
+        if (!testing) MigrateRenamedKeys();
         if (TryReadFile(out var file)) Reconcile(file);
+        if (testing) return;
         sync.Tick += (_, _) =>
         {
             SyncFile();
@@ -74,7 +78,7 @@ internal sealed partial class Backend
     {
         sync.Stop();
         updateTimer.Stop();
-        if (fellBack || settings == lastSaved) return;
+        if (testing || fellBack || settings == lastSaved) return;
         try { SaveSettings(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -709,7 +713,10 @@ internal sealed partial class Backend
     private bool launchPending;
     private string? statusNote;
 
-    private void PushState() => window.Emit("state", State());
+    private void PushState()
+    {
+        if (!testing) window.Emit("state", State());
+    }
 
     private object State()
     {

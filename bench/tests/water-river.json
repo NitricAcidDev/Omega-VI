@@ -1,19 +1,22 @@
 {
   "name": "water-river",
-  "about": "Down the river at 22:00, 390 m along its east side past Starfish Island, 5 m over the water, looking at the city: its lamps and their reflections while the eye moves. water_calm alone, and with water_steady. Raw off is in water-balcony.",
+  "about": "Cross toward the lit marina, 78 m west and 52 m north in 26 s, facing the city just south of west. At 22:00, compare Raw off, Raw on with both water filters off, calm alone, then calm with steady.",
   "track": "water-river.toml",
   "routeSeconds": 26,
   "runs": 1,
   "starts": 1,
   "warmUp": true,
-  "settings": { "frame_generation": "off", "ray_reconstruction": "on", "raw_reflections": "on" },
+  "settings": { "frame_generation": "off", "ray_reconstruction": "on" },
   "variants": [
-    { "name": "calm", "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "0" } },
-    { "name": "steady", "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "1" } }
+    { "name": "raw-off", "settings": { "raw_reflections": "off" } },
+    { "name": "raw-on", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "0", "OMEGA_WATER_STEADY": "0" } },
+    { "name": "calm", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "0" } },
+    { "name": "steady", "settings": { "raw_reflections": "on" }, "env": { "OMEGA_WATER_CALM": "1", "OMEGA_WATER_STEADY": "1" } }
   ],
   "shots": [
-    { "name": "north", "at": 7, "count": 16 },
-    { "name": "south", "at": 19, "count": 16 }
+    { "name": "start", "at": 5, "count": 16 },
+    { "name": "middle", "at": 13, "count": 16 },
+    { "name": "approach", "at": 21, "count": 16 }
   ],
-  "score": { "region": [0.0, 0.4, 1.0, 1.0] }
+  "score": { "region": [0.0, 0.42, 1.0, 0.9] }
 }

@@ -1,4 +1,4 @@
-# Scores an A/B test folder (bench/README.md): FPS from VIrage's timed runs, and for each shot the
+# Scores an A/B test folder (bench/README.md): FPS from VIrage or the scene's play log, and for each shot the
 # flash, spikes and sharpness of the saved frames inside the test's region. Prints one short table,
 # writes score.json and one compare-<shot>.png per shot (the middle frame of each variant side by
 # side) into the folder. Reads only; exits by itself.
@@ -124,16 +124,26 @@ $ab = Get-Content -LiteralPath (Join-Path $Folder 'ab.json') -Raw | ConvertFrom-
 $rows = @()
 $middle = @{}
 foreach ($run in $ab.runs) {
-    $variant = Get-Content -LiteralPath (Join-Path $run.folder 'variant.json') -Raw | ConvertFrom-Json
-    $timed = Get-ChildItem -LiteralPath (Join-Path $run.folder 'series') -Recurse -Filter 'run_*.json' -ErrorAction SilentlyContinue |
-        Where-Object { $_.BaseName -match '^run_(\d+)$' -and [int]$Matches[1] -ne $variant.shotRun } |
-        Sort-Object FullName | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } |
-        Where-Object { -not $_.is_warmup_run }
+    $timed = if (!$test.scene) {
+        $variant = Get-Content -LiteralPath (Join-Path $run.folder 'variant.json') -Raw | ConvertFrom-Json
+        Get-ChildItem -LiteralPath (Join-Path $run.folder 'series') -Recurse -Filter 'run_*.json' -ErrorAction SilentlyContinue |
+            Where-Object { $_.BaseName -match '^run_(\d+)$' -and [int]$Matches[1] -ne $variant.shotRun } |
+            Sort-Object FullName | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } |
+            Where-Object { -not $_.is_warmup_run }
+    }
     $row = [ordered]@{
         variant = $run.variant; round = $run.round; status = $run.status
         runs = @($timed).Count; valid = @($timed | Where-Object valid).Count
     }
-    if (@($timed).Count) {
+    if ($test.scene) {
+        $row['runs'] = 1
+        if ($run.status -ne 'complete') { $rows += [pscustomobject]$row; continue }
+        $metrics = Get-Content -LiteralPath (Join-Path $run.folder 'scene-metrics.json') -Raw | ConvertFrom-Json
+        $row['valid'] = 1
+        $row['samples'] = $metrics.samples
+        $row['avg_fps'] = [math]::Round($metrics.avg_fps, 1)
+        $row['avg_ms'] = [math]::Round($metrics.avg_ms, 1)
+    } elseif (@($timed).Count) {
         foreach ($k in 'avg_fps', 'low_1pct_avg_fps', 'p99_ms', 'hitches_50ms', 'vram_peak_mb', 'process_ram_peak_mb') {
             $row[$k] = [math]::Round((@($timed) | Measure-Object -Property $k -Average).Average, 1)
         }
@@ -146,7 +156,7 @@ foreach ($run in $ab.runs) {
     foreach ($shot in $test.shots) {
         $dir = Join-Path $shots $shot.name
         $files = @(Get-ChildItem -LiteralPath $dir -Filter '*.png' -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object FullName)
-        if ($files.Count -lt 3) { $row["$($shot.name)_flash"] = 'none'; continue }
+        if ($files.Count -lt 3 -or !(Test-Path -LiteralPath (Join-Path $dir 'frames.txt'))) { $row["$($shot.name)_flash"] = 'none'; continue }
         $s = [AbScore]::Score([string[]]$files, $region)
         $row["$($shot.name)_flash"] = [math]::Round($s[0] * 1000, 2)
         $row["$($shot.name)_spikes"] = [math]::Round($s[1], 3)

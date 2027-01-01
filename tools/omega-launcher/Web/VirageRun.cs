@@ -135,10 +135,8 @@ internal static class VirageRun
         internal double Mean(Func<Pass, double> value) => Passes.Length == 0 ? 0 : Passes.Average(value);
     }
 
-    /// Turns a prepared single player start into a benchmark start: VIrage is the only mod, and the
-    /// run has its own data folder and graphics file, so the player's saves and settings stay as they are.
-    internal static void Apply(ProcessStartInfo start, string route, int repeats, bool warmUp, string label,
-        string mods, string data, string graphics, string run)
+    /// Both VIrage tracks and Sandbox scenes start with the same benchmark overrides.
+    internal static void PrepareBenchmark(ProcessStartInfo start)
     {
         var env = start.Environment;
         foreach (string name in env.Keys.Where(name =>
@@ -155,8 +153,6 @@ internal static class VirageRun
         }) env.Remove(name);
         // Test builds turn switches off and on while the game runs, which a benchmark must not see.
         env["OMEGA_PLAY_TEST"] = "0";
-        // A fixed mods folder: the runner's list of pipelines to prepare depends on its path.
-        env["LARP_MODS_DIR"] = mods;
         env["LARP_MODS_DIR_ONLY"] = "1";
         env["OMEGA_EXCLUSIVE_MODS"] = "1";
         env["OMEGA_SAFE_EXIT"] = "0";
@@ -164,6 +160,17 @@ internal static class VirageRun
         env["OMEGA_PREVIEW_VI_MP"] = "0";
         env["OMEGA_REVIVED_MP"] = "0";
         env["OMEGA_START_MENU"] = "0";
+    }
+
+    /// Turns a prepared single player start into a benchmark start: VIrage is the only mod, and the
+    /// run has its own data folder and graphics file, so the player's saves and settings stay as they are.
+    internal static void Apply(ProcessStartInfo start, string route, int repeats, bool warmUp, string label,
+        string mods, string data, string graphics, string run)
+    {
+        PrepareBenchmark(start);
+        var env = start.Environment;
+        // A fixed mods folder: the runner's list of pipelines to prepare depends on its path.
+        env["LARP_MODS_DIR"] = mods;
         env["OMEGA_SINGLE_DIRECT"] = "0";
         env["LARP_DATA_DIR"] = data;
         env["OMEGA_GRAPHICS_FILE"] = graphics;

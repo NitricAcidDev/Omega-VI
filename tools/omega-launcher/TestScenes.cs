@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace OmegaLauncher;
 
@@ -53,26 +55,59 @@ internal static class TestScenes
         File.Copy(Path.Combine(Folder(slot), Plugin), Path.Combine(mods, Plugin), overwrite: true);
     }
 
-    /// Asks the plugin for a scene. In a benchmark VIrage has the camera, the hour and the weather.
-    internal static void Ask(ProcessStartInfo start, string slot, string scene, string status, bool benchmark)
+    /// Use the plugin's own camera. VIrage's direct boot never gives ViceHook a script tick.
+    internal static void Ask(ProcessStartInfo start, string slot, string scene, string status)
     {
         File.Delete(status);
+        start.Environment["OMEGA_START_MENU"] = "0";
+        start.Environment["OMEGA_SINGLE_MODE"] = "sandbox";
+        start.Environment["OMEGA_SINGLE_DIRECT"] = "1";
         start.Environment["OMEGA_TEST_SCENES"] = SceneFiles(slot);
         start.Environment["OMEGA_TEST_SCENE"] = scene;
-        start.Environment["OMEGA_TEST_SCENE_BENCH"] = benchmark ? "1" : "0";
+        start.Environment["OMEGA_TEST_SCENE_BENCH"] = "0";
         start.Environment["OMEGA_TEST_SCENE_STATUS"] = status;
     }
 
-    /// Why a finished run does not show its scene, or null when it does. A scene with a missing
-    /// prop still counts: every variant misses the same one.
-    internal static string? Problem(string status)
+    // The plugin rewrites this file as props find the ground. Do not block its next write.
+    internal static (string? State, string? Problem) ReadStatus(string status, string scene)
     {
-        if (!File.Exists(status)) return "The test scene did not start: ViceHook or its plugin did not load, or no game script ran.";
+        if (!File.Exists(status)) return (null, null);
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string line in File.ReadLines(status))
+        using var stream = new FileStream(status, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line)
             if (line.IndexOf('=') is > 0 and int at) values.TryAdd(line[..at].Trim(), line[(at + 1)..].Trim());
-        if (values.GetValueOrDefault("state") != "ready")
-            return "The test scene was not placed. " + values.GetValueOrDefault("reason", "The game was still making its props.");
-        return values.GetValueOrDefault("placed") is null or "0" ? "The game made none of the test scene's props." : null;
+        string? state = values.GetValueOrDefault("state");
+        if (state == "failed") return (state, values.GetValueOrDefault("reason", "The scene failed."));
+        if (state != "ready") return (state, null);
+        if (!int.TryParse(values.GetValueOrDefault("placed"), out int placed)) return ("placing", null);
+        if (values.GetValueOrDefault("scene") != scene) return (state, "The game loaded a different scene.");
+        return (state, placed > 0 ? null : "The game made none of the test scene's props.");
+    }
+
+    // larp-gpu/src/host.rs reports one interval about every second, before frame generation.
+    private static readonly Regex Report = new(@"larp_gpu::host:.*?(\d+(?:\.\d+)?) fps, (\d+(?:\.\d+)?) ms/frame.*?, (\d+) draws/frame");
+
+    internal sealed class Meter
+    {
+        private bool inWorld;
+        internal bool AtPicker { get; private set; }
+        internal int Samples { get; private set; }
+        private double fps, ms;
+        internal double AverageFps => fps / Samples;
+        internal double AverageMs => ms / Samples;
+
+        internal void Add(string line, bool measuring)
+        {
+            if (!line.Contains(" draws/frame", StringComparison.Ordinal)) return;
+            var match = Report.Match(line);
+            if (!match.Success || !int.TryParse(match.Groups[3].Value, out int draws)) return;
+            inWorld |= draws > 1000;
+            AtPicker = !inWorld && draws is > 0 and < 100;
+            if (!measuring) return;
+            fps += double.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            ms += double.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+            Samples++;
+        }
     }
 }

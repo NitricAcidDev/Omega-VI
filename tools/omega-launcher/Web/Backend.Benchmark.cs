@@ -283,7 +283,8 @@ internal sealed partial class Backend
             VirageRun.Apply(start, plan.Route, plan.Repeats, plan.WarmUp, "Omega " + runnerName, VirageMods, data, graphics, run);
             if (plan.Board is not null) VirageRun.ApplyPortWatch(start, plan.Board, plan.PortWatch, plan.Short);
             using var gameOver = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-            Task shots = plan.Ab is null ? Task.CompletedTask : ApplyAbStart(start, plan, run, gameOver.Token);
+            if (plan.Ab is { } ab) ApplyAbStart(start, ab);
+            Task shots = plan.Ab is { ShotRun: > 0 } capture ? ScheduleShots(start, capture, gameOver.Token) : Task.CompletedTask;
 
             int exitCode = await RunBenchmarkGame(start, run, stop.Token);
             gameOver.Cancel();
@@ -334,11 +335,13 @@ internal sealed partial class Backend
         PushState();
     }
 
-    /// VIrage ends both lengths of run. Only Stop closes the game early.
-    private static async Task<int> RunBenchmarkGame(ProcessStartInfo start, string run, CancellationToken stop)
+    /// VIrage ends both lengths of run; a prop scene is closed once it has its pictures. Otherwise only Stop closes the game early.
+    private static async Task<int> RunBenchmarkGame(ProcessStartInfo start, string run, CancellationToken stop,
+        Func<Process, Task, Task>? watchScene = null)
     {
         using var stdout = new FileStream(Path.Combine(run, "game-stdout.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
-        using var stderr = new FileStream(Path.Combine(run, "game-stderr.log"), FileMode.Create, FileAccess.Write, FileShare.Read);
+        using var stderr = new FileStream(Path.Combine(run, "game-stderr.log"), FileMode.Create, FileAccess.Write,
+            FileShare.Read, bufferSize: watchScene is null ? 4096 : 1);
         // Started like a normal game, so both are measured the same way.
         using var detached = DetachedProcess.Start(start, stdout.SafeFileHandle, stderr.SafeFileHandle);
         using var game = detached?.Process ?? Process.Start(start) ?? throw new IOException("The game did not start.");
@@ -349,7 +352,28 @@ internal sealed partial class Backend
             try { game.Kill(entireProcessTree: true); }
             catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
         }
-        using (stop.Register(Close)) await game.WaitForExitAsync();
+        using (stop.Register(Close))
+        {
+            Task exit = game.WaitForExitAsync();
+            if (watchScene is not null)
+            {
+                try { await watchScene(game, exit); }
+                finally
+                {
+                    // Also close our own game if setup times out or a capture request fails.
+                    if (!exit.IsCompleted)
+                    {
+                        try { if (game.CloseMainWindow()) await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(10))); }
+                        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                        if (!exit.IsCompleted) Close();
+                    }
+                    await exit;
+                    await output;
+                }
+                return detached?.ExitCode ?? game.ExitCode;
+            }
+            await exit;
+        }
         await output;
         return detached?.ExitCode ?? game.ExitCode;
     }
