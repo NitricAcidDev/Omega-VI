@@ -1102,7 +1102,8 @@ internal sealed partial class Backend
     {
         if (apply && pendingRecommendation is { } shown)
             return ApplyRecommendation(shown.Preset, shown.Aspect);
-        var adapter = await ReadGraphicsCard();
+        // NVIDIA's own tool first; any other card comes from Windows' adapter list.
+        var adapter = await ReadGraphicsCard() ?? AdapterCard(BestAdapter());
         int memoryMb = adapter?.MemoryMb ?? 0;
         var sdk = StreamlineDir(settings.StreamlineFolder);
         bool useDlss = File.Exists(Path.Combine(sdk, "sl.interposer.dll"));
@@ -1121,7 +1122,8 @@ internal sealed partial class Backend
                 "30 FPS target",
                 !useDlss ? "Game upscaling"
                     : p.Dlss == "dlaa" ? VideoCard().Nvidia ? "Native (DLAA)" : "Native"
-                    : $"DLSS {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(p.Dlss)}",
+                    // The runner's own choice of upscaler: DLSS on an RTX card, else FSR.
+                    : $"{(VideoCard().Rtx ? "DLSS" : "FSR")} {CultureInfo.InvariantCulture.TextInfo.ToTitleCase(p.Dlss)}",
                 "Frame Generation off", "Automatic VRAM budget and all texture levels",
             };
             return new
