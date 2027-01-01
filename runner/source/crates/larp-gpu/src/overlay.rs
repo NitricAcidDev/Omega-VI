@@ -36,8 +36,10 @@ pub enum Tone {
     Heading,
     Text,
     Dim,
-    /// A value as it stands.
+    /// A value as it stands. "on" and "off" are drawn as a switch.
     Value,
+    /// A value of three or more, which is never drawn as a switch: it would hide the others.
+    Choice,
     /// A value fixed elsewhere (by the environment).
     Fixed,
     /// "Takes effect at once".
@@ -480,7 +482,7 @@ fn tone(t: Tone) -> [u8; 3] {
         Tone::Heading => p.fg,
         Tone::Text => p.text(),
         Tone::Dim => p.fg_muted,
-        Tone::Value => p.accent,
+        Tone::Value | Tone::Choice => p.accent,
         Tone::Fixed => p.warn,
         Tone::Now => p.ok,
         Tone::Later => p.warn,

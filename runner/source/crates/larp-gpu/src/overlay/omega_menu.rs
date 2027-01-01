@@ -185,6 +185,11 @@ pub fn scroll(delta: i32) {
     p.scroll = (p.scroll + delta).clamp(-1200, 1200);
 }
 
+/// Whether a value is drawn as a switch: on or off, and nothing else to choose.
+fn is_switch(shown: &str, tone: Tone) -> bool {
+    tone != Tone::Choice && (shown.eq_ignore_ascii_case("on") || shown.eq_ignore_ascii_case("off"))
+}
+
 pub fn take_scroll() -> i32 {
     let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
     let steps = p.scroll / 120;
@@ -462,7 +467,7 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
         }
         let fixed = kind.is_some_and(|span| span.tone == Tone::Fixed);
         let adjustable = !fixed && !matches!(kind_text, "" | "rebind" | "action" | "listening");
-        let switch = adjustable && (shown.eq_ignore_ascii_case("on") || shown.eq_ignore_ascii_case("off"));
+        let switch = adjustable && is_switch(&shown, value.map_or(Tone::Value, |span| span.tone));
         if kind_text == "next start" {
             let tag_end = if switch { 1076.0 } else { 858.0 };
             write(&mut c, tag_end, mid, 90.0, "next start", strong(11.0), t.warn, true);
@@ -521,7 +526,7 @@ pub(super) fn draw(panel: &Panel, (width, height): (u32, u32)) -> Option<Card> {
         (spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>().join(" "), tone_of)
     };
     let ink = |tone_of: Tone| match tone_of {
-        Tone::Heading | Tone::Text | Tone::Value => t.fg,
+        Tone::Heading | Tone::Text | Tone::Value | Tone::Choice => t.fg,
         Tone::Dim => t.muted,
         other => Rgb(tone(other)),
     };
@@ -594,6 +599,15 @@ mod tests {
 
     /// With `OMEGA_HUD_PREVIEW=<folder>` set, the menu is also written there
     /// as a PPM picture.
+    #[test]
+    fn omega_only_a_value_of_two_sides_is_drawn_as_a_switch() {
+        for text in ["on", "Off"] {
+            assert!(is_switch(text, Tone::Value));
+            assert!(!is_switch(text, Tone::Choice));
+        }
+        assert!(!is_switch("default (on)", Tone::Value));
+    }
+
     #[test]
     fn the_menu_fits_a_1080p_output_and_answers_the_pointer() {
         let span = |column, text: &str, tone| Span { column, text: text.into(), tone };
