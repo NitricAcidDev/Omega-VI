@@ -55,13 +55,10 @@ anti-cheat can take for a cheat tool.
 
 ## Performance
 
-**Goal: 40 base FPS at native 1080p**, Series X profile, hardware ray tracing on, frame generation
-off.
+<img src="docs/images/omega-progress.svg" alt="Omega VI benchmark on an RTX 5060 Ti, DLSS Quality: 34 base FPS at 1080p output and 21 base FPS at 4K output" width="100%">
 
-<img src="docs/images/omega-progress.svg" alt="Omega VI base FPS on both test rigs: Series X, ray tracing on, 1080p output, DLSS Quality" width="100%">
-
-**Port watch score** (3840×2160, DLSS Quality, ray tracing on, measured with PresentMon): pending
-the official run. Measurements are in the [performance report](docs/performance.md).
+Measured with the owner's benchmark. **Goal: 40 base FPS.** Older measurements are in the
+[performance report](docs/performance.md).
 
 ## Build from source
 
