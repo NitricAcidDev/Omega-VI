@@ -237,12 +237,16 @@ pub(super) fn draw(
 /// `at_most`: the opacity of a box that is see-through whatever the setting
 /// says; the setting can only make it more so.
 pub(super) fn enabled(host: &Host, format: DXGI_FORMAT, at_most: Option<f32>) -> Option<f32> {
-    let asked = solid_for(TRANSPARENCY.load(Ordering::Relaxed), default_stats_transparency());
-    let opacity = match at_most {
-        Some(most) => asked.map_or(most, |asked| asked.min(most)),
-        None => asked?,
-    };
+    let opacity = opacity(at_most)?;
     supported(host, format).then_some(opacity)
+}
+
+pub(super) fn opacity(at_most: Option<f32>) -> Option<f32> {
+    let asked = solid_for(TRANSPARENCY.load(Ordering::Relaxed), default_stats_transparency());
+    match at_most {
+        Some(most) => Some(asked.map_or(most, |asked| asked.min(most))),
+        None => asked,
+    }
 }
 
 pub(super) fn supported(host: &Host, format: DXGI_FORMAT) -> bool {

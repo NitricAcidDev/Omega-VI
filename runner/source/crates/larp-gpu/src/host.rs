@@ -26013,7 +26013,7 @@ fn fit_aspect(mw: i32, mh: i32, sw: u32, sh: u32) -> (i32, i32, i32, i32) {
 }
 
 /// The backdrop window, once made.
-fn backdrop() -> Option<HWND> {
+pub(crate) fn backdrop() -> Option<HWND> {
     let backdrop = BACKDROP.load(Ordering::Acquire);
     (backdrop != 0).then_some(HWND(backdrop as *mut std::ffi::c_void))
 }
@@ -26037,6 +26037,14 @@ extern "system" fn backdrop_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    if message == WM_PAINT {
+        crate::overlay::perf::paint_bar(hwnd);
+        return LRESULT(0);
+    }
+    if message == WM_NCDESTROY {
+        BACKDROP.store(0, Ordering::Release);
+        crate::overlay::perf::set_bar(None);
+    }
     if message == WM_MOUSEACTIVATE {
         let shown = SHOWN_IN.load(Ordering::Acquire);
         if shown != 0 {
@@ -26156,6 +26164,7 @@ fn switch_borderless(hwnd: HWND) {
     // SAFETY: our caller's window, on its own thread; plain calls on it.
     unsafe {
         if let Some(was) = was.filter(|w| w.hwnd == hwnd.0 as usize) {
+            crate::overlay::perf::set_bar(None);
             hide_backdrop();
             SetWindowLongPtrW(hwnd, GWL_STYLE, was.style);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, was.ex_style);
@@ -26298,7 +26307,7 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
             (true, true) => (Some(HWND_TOPMOST), SET_WINDOW_POS_FLAGS(0)),
             (true, false) => (Some(HWND_NOTOPMOST), SET_WINDOW_POS_FLAGS(0)),
         };
-        let _ = SetWindowPos(
+        let placed = SetWindowPos(
             hwnd,
             z_after,
             m.left + ox,
@@ -26306,12 +26315,14 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
             fit_w,
             borderless_h,
             SWP_NOOWNERZORDER | SWP_FRAMECHANGED | z_flags,
-        );
+        )
+        .is_ok();
+        let mut left_bar = None;
         if letterboxed {
             // Made inside the Per-Monitor v2 scope above, so it measures
             // the monitor in the same pixels as the game window.
             if let Some(backdrop) = ensure_backdrop() {
-                let _ = SetWindowPos(
+                let behind = SetWindowPos(
                     backdrop,
                     Some(hwnd),
                     m.left,
@@ -26319,11 +26330,16 @@ fn fit_borderless(hwnd: HWND) -> Option<Fit> {
                     mw,
                     mh,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER,
-                );
+                )
+                .is_ok();
+                if placed && behind && ox > 0 {
+                    left_bar = Some((ox as u32, mh as u32));
+                }
             }
         } else {
             hide_backdrop();
         }
+        crate::overlay::perf::set_bar(left_bar);
         tracing::info!(
             left = m.left + ox,
             top = m.top + oy,

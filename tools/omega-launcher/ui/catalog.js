@@ -112,6 +112,8 @@ const SECTIONS = [
           return options;
         },
         help: "Choose where the game opens. If the display is disconnected, the game uses the primary display until it returns." },
+      { key: "FillWideScreens", label: "Fill wide screens", type: "toggle",
+        help: "Auto uses a wide resolution on 21:9 and 32:9 screens. Choose a 16:9 resolution to keep side bars." },
       { key: "OMEGA_ENV_LARP_WINDOW_MEMORY", label: "Remember window placement", type: "toggle", choices: ["", "1"], def: "", env: "LARP_WINDOW_MEMORY",
         help: "Reopen a window at its previous size and position. With Automatic, also remember the last display. Applies at the next launch." },
       { key: "OMEGA_FPS_LINE", label: "FPS at the top", type: "choice", choices: [["0", "Off"], ["compact", "Compact"], ["1", "Card"]], def: "1", live: true, help: "Compact: a small see-through line with FPS, and the frame generation rate while it runs. Card: with frame times too." },
@@ -204,5 +206,5 @@ const SECTIONS = [
 
 // Settings whose defaults come from the launcher's settings.json (booleans).
 const LAUNCHER_DEFAULTS = {
-   WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "", SaveBackupsOn: true, KeepAutosavesOn: true };
+   FillWideScreens: true, WindowTitleStats: false, StreamlineFolder: "", CpuLimit: "", RamLimit: "", SaveBackupsOn: true, KeepAutosavesOn: true };
 

@@ -272,7 +272,7 @@ internal sealed partial class Launcher : Form
     {
         var regular = JsonSerializer.Deserialize<Settings>(File.ReadAllText(path)) ?? new();
         return new Settings(Folder: regular.Folder, SeriesX: regular.SeriesX,
-            Diagnostics: regular.Diagnostics, WindowTitleStats: regular.WindowTitleStats);
+            Diagnostics: regular.Diagnostics, WindowTitleStats: regular.WindowTitleStats, FillWideScreens: regular.FillWideScreens);
     }
 
     /// The launcher's own settings (settings.json). Fields of older launchers (the runner
@@ -294,5 +294,6 @@ internal sealed partial class Launcher : Form
         // Save backups (Web/Backend.SaveBackups.cs): copy changed saves before each start.
         bool SaveBackupsOn = true,
         // Copies each new autosave to the autosaves folder and keeps the newest five.
-        bool KeepAutosavesOn = true);
+        bool KeepAutosavesOn = true,
+        bool FillWideScreens = true);
 }

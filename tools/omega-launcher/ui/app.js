@@ -1101,10 +1101,10 @@ function buildPreviewGraphics() {
   // The runner rounds scaled targets to full 16-pixel tiles. Native DLAA keeps the output size.
   const modeScales = { native: 1, "ultra quality": 0.77, quality: 2 / 3,
     balanced: 0.58, performance: 0.5, "ultra performance": 1 / 3 };
-  function modeLabel(mode, rows) {
+  function modeLabel(mode, result) {
     const effective = key => {
-      const row = rows.find(row => row.key === key);
-      return row?.value || row?.defaultValue;
+      const row = result.rows.find(row => row.key === key);
+      return row?.value || (key === "resolution" && result.autoOutput) || row?.defaultValue;
     };
     const size = /^(\d+)x(\d+)$/.exec(effective("resolution") || "");
     const backend = effective("upscaler");
@@ -1125,7 +1125,7 @@ function buildPreviewGraphics() {
     const heavy = { "2x": "2× (heavy)", "3x": "3× (heaviest)" };
     const filtering = { none: "Off", game: "Game’s own" };
     const display = value => /_filtering$/.test(setting.key) && filtering[value] ? filtering[value]
-      : setting.key === "upscaler_mode" ? modeLabel(value, result.rows)
+      : setting.key === "upscaler_mode" ? modeLabel(value, result)
       : setting.key === "neural_rendering_passes" && heavy[value] ? heavy[value] : choiceLabel(value);
     const inherited = defaults[setting.key];
     const equivalentDefault = { display_mode: "borderless", reflex: "on", upscaler_sharpener: "rcas",
@@ -1136,7 +1136,8 @@ function buildPreviewGraphics() {
     const fov = setting.key === "first_person_fov";
     const rainOverride = setting.key === "rain_fix";
     const camera = fov ? result.rows.find(row => row.key === "first_person") : null;
-    const label = inherited || (setting.defaultValue
+    const wide = setting.key === "resolution" && result.wideAvailable;
+    const label = wide && result.autoOutput ? "Auto (" + display(result.autoOutput) + ")" : inherited || (setting.defaultValue
       ? (stockMode || setting.page === "untested" ? "Title default" : "Default") + " (" + display(setting.defaultValue) + ")"
       : setting.page === "untested" || stockMode ? "Title default" : "Default");
     const detail = [setting.help, timing, setting.reason].filter(Boolean).join(" ");
@@ -1145,7 +1146,8 @@ function buildPreviewGraphics() {
     const switchable = !rainOverride && setting.choices.length === 2 &&
       setting.choices.includes("off") && setting.choices.includes("on") &&
       ["off", "on"].includes(setting.defaultValue);
-    const inheritedChoice = !isRt && !rainOverride && !fixedDefault && setting.choices.includes(setting.defaultValue)
+    // Keep all explicit sizes available, even the title's usual 16:9 default.
+    const inheritedChoice = !wide && !isRt && !rainOverride && !fixedDefault && setting.choices.includes(setting.defaultValue)
       ? setting.defaultValue : null;
     const options = setting.choices.filter(value => value !== inheritedChoice);
     const item = {
@@ -1327,7 +1329,7 @@ const PREVIEW_SECTIONS = {
   draw_scale: "game-quality", crowd_density: "game-quality", traffic_density: "game-quality",
   taa: "game-quality", scaling_mode: "game-quality",
   resolution: "picture", frame_rate: "picture", display_mode: "display", hdr: "display", vsync: "display", discord_presence: "display", sync_interval: "display",
-  stats_transparency: "stats",
+  stats_transparency: "stats", stats_in_bar: "stats",
   preview_rt: "lighting", gamma: "lighting",
   lighting_quality: "lighting", directional_shadow_quality: "lighting",
   local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
@@ -1406,7 +1408,7 @@ const PREVIEW_STATS_SETTINGS = [
   "OMEGA_HUD_SIDE", "OMEGA_PANEL_FPS", "OMEGA_PANEL_PICTURE", "OMEGA_PANEL_GPU",
   "OMEGA_PANEL_MEMORY", "OMEGA_PANEL_CPU",
 ];
-const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "OMEGA_SKIP_BINK", "OMEGA_STEADIER_SOUND", "OMEGA_GPU_CRASH_AUTO", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
+const PREVIEW_RESTART_SETTINGS = new Set([...allItems.filter(i => i.env).map(i => i.key), ...PREVIEW_STATS_SETTINGS, "FillWideScreens", "OMEGA_SKIP_BINK", "OMEGA_STEADIER_SOUND", "OMEGA_GPU_CRASH_AUTO", "OMEGA_FG_FPS_CAP", "LaunchArgs", "OMEGA_PANEL", "OMEGA_FPS_LINE", "OMEGA_DLSS_PRESET", "OMEGA_MOUSE_KEYBOARD", "OMEGA_PHOTOS_DIR"]);
 let settingsCategory = SECTIONS[0].id;
 function buildSettings() {
   const sections = $("#sections"), tabs = $("#settingsTabs");
@@ -2223,7 +2225,8 @@ function renderState() {
   $("#previewQuickUnavailable").hidden = !!s.previewAvailable;
   $("#previewQuickOmega").hidden = !s.previewAvailable;
   $("#previewQuickGraphics").hidden = !s.previewAvailable;
-  const graphicsStatus = [!!s.running, !!s.previewAvailable, raw("OMEGA_MENU_CONSOLE") || "", !!s.proMode].join("/");
+  const graphicsStatus = [!!s.running, !!s.previewAvailable, raw("OMEGA_MENU_CONSOLE") || "", !!s.proMode,
+    raw("FillWideScreens"), raw("OMEGA_GAME_DISPLAY"), raw("OMEGA_ENV_LARP_WINDOW_MEMORY")].join("/");
   if (gameCard.dataset.graphicsStatus !== graphicsStatus) {
     gameCard.dataset.graphicsStatus = graphicsStatus;
     filter();

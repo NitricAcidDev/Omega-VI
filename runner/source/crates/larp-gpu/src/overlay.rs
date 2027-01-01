@@ -13,7 +13,8 @@
 //! by (`Host::present`, and frame generation's own presents). With none
 //! shown, the present reads one flag and nothing else is done; nothing runs
 //! on the recording threads. The performance panel is rasterized and
-//! uploaded by its own worker, so a present only records the copy.
+//! uploaded by its own worker, so a present only records the copy. When it
+//! fits in a side bar, the worker sends the card to the black backdrop instead.
 
 pub mod advisor;
 mod font;
@@ -188,6 +189,16 @@ pub fn ask_panel_scale(percent: u32) {
 /// The requested F9 size before fitting the panel to the output.
 pub fn panel_scale() -> u32 {
     PANEL_PERCENT.load(Ordering::Relaxed)
+}
+
+fn corner_side() -> (bool, bool) {
+    static SIDE: OnceLock<(bool, bool)> = OnceLock::new();
+    *SIDE.get_or_init(|| match std::env::var("OMEGA_HUD_SIDE").as_deref() {
+        Ok("right") => (true, false),
+        Ok("bottom-left") => (false, true),
+        Ok("bottom-right") => (true, true),
+        _ => (false, false),
+    })
 }
 
 /// Shows no panel at the top from the next present on.
@@ -862,6 +873,7 @@ mod start_art;
 mod start_font;
 mod omega_card;
 mod omega_hud;
+mod side_bar;
 mod omega_theme;
 pub mod kbm_editor;
 pub mod omega_menu;
@@ -1303,13 +1315,7 @@ mod copy {
         let (x, y) = match place {
             Place::Middle => ((width - f.Width) / 2, (height - f.Height) / 2),
             Place::Corner => {
-                static SIDE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
-                let (right, bottom) = *SIDE.get_or_init(|| match std::env::var("OMEGA_HUD_SIDE").as_deref() {
-                    Ok("right") => (true, false),
-                    Ok("bottom-left") => (false, true),
-                    Ok("bottom-right") => (true, true),
-                    _ => (false, false),
-                });
+                let (right, bottom) = super::corner_side();
                 (
                     if right { width - f.Width - inset } else { inset },
                     if bottom { height - f.Height - inset } else { inset },

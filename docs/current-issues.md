@@ -5,6 +5,17 @@ and are part of it are out of date on that point only; whether each fix works is
 `shaderCacheRevision` is 4 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
 regenerated.
 
+## Wide screens and the stats card (1 January)
+
+Auto left black bars because it sent no output size. **Fill wide screens** now picks a listed
+21:9 or 32:9 size for the game display. Turn it off or pick 16:9 to keep the usual picture.
+Custom and A/B benchmarks still inherit the picker unchanged. PortWatch sets its own size.
+
+Stats covered the picture because the bars belong to the backdrop window outside the game buffer.
+**F1 → Stats panel → Stats in left black bar** uses that window when the card fits. Off keeps the
+selected corner. Neither change has been compiled. Run the launcher and overlay tests, then check
+Auto, explicit 16:9, windowed mode and F3 on a real wide screen with frame generation off and on.
+
 ## Custom benchmark spots (31 December)
 
 **Benchmark → My spots** installs the optional Kerosene add-on. The switch starts off.

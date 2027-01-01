@@ -148,6 +148,8 @@ pub enum Target {
     ColorFilter,
     /// Performance overlay size relative to the monitor's text scale.
     PanelScale,
+    /// Use the left side bar for stats when the picture leaves room.
+    StatsInBar,
     /// Host virtual key for cycling the performance overlay. Zero disables it.
     PanelKey(&'static str),
     /// Live override of the launcher rain fix. Default follows LARP_RAIN_FIX.
@@ -232,7 +234,7 @@ impl Target {
             Target::Controller(ControllerOption::SwipeDown) => Some("d-pad down"),
             Target::Controller(ControllerOption::SwipeLeft) => Some("d-pad left"),
             Target::Controller(ControllerOption::SwipeRight) => Some("d-pad right"),
-            Target::ScreenEffect(_) | Target::Controller(_) => Some("on"),
+            Target::ScreenEffect(_) | Target::Controller(_) | Target::StatsInBar => Some("on"),
             Target::DisplayMode => Some("borderless"),
             Target::StatsTransparency => Some("0%"),
             Target::Hdr => Some("off"),
@@ -293,6 +295,7 @@ impl Target {
             | Target::ScreenEffect(_)
             | Target::DisplayMode
             | Target::StatsTransparency
+            | Target::StatsInBar
             | Target::Hdr
             | Target::Vsync
             | Target::DiscordPresence
@@ -1591,6 +1594,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LARP_PERF_OVERLAY"),
     },
     Setting {
+        key: "stats_in_bar",
+        page: Page::Picture,
+        label: "Stats in left black bar",
+        about: "Show FPS and stats in the left black bar when they fit. Otherwise use the selected corner.",
+        target: Target::StatsInBar,
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "panel_scale",
         page: Page::Picture,
         label: "Performance overlay size",
@@ -2327,6 +2340,17 @@ mod tests {
         assert_eq!(def.env, Some("LARP_COLOR_FILTER"));
         assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
         assert!(def.label.len() < 32 && lines(def.about, 74) <= 2);
+    }
+
+    #[test]
+    fn stats_in_bar_is_live_and_defaults_on() {
+        let def = SETTINGS.iter().find(|s| s.key == "stats_in_bar").unwrap();
+        assert_eq!(def.target, Target::StatsInBar);
+        assert_eq!(def.target.layer_default(), Some("on"));
+        assert_eq!(def.when, When::Now);
+        assert!(!def.target.in_block() && !def.at_launch() && !def.ini_only());
+        assert_eq!(def.choice_index("off"), Some(0));
+        assert_eq!(def.choice_index("on"), Some(1));
     }
 
     #[test]

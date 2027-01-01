@@ -335,7 +335,8 @@ fn cpu_percent() -> Option<CpuPercentages> {
     last.1
 }
 
-pub(crate) use sampler::frame;
+pub use sampler::set_stats_in_bar;
+pub(crate) use sampler::{frame, paint_bar, set_bar};
 pub(super) use sampler::{drawn, off_present};
 
 /// Frame times (ms) for the 1% low, 0.1% low, and longest frame. Uses
@@ -384,10 +385,11 @@ pub(super) fn release_name() -> Option<String> {
 
 mod sampler {
     use std::collections::VecDeque;
-    use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+    use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
     use std::time::{Duration, Instant};
 
     use super::super::{Band, CornerOutput, Panel, Place as OverlayPlace, Prepared, Row, Span, Tone, mark_shown, prepare_corner};
+    use super::super::side_bar::{self, Bitmap};
     use crate::hostmem::{Place, Pool};
     use larp_overlay::perf::{Cpu, FrameGeneration, FrameWarp, Full, Lows, PerfView, Pipelines};
     use super::{AtomicU64, COPIED, Ordering, PRESENTS, Size, TOGGLES, toggles};
@@ -471,7 +473,16 @@ mod sampler {
         pending: Option<Sampler>,
         spare: Option<Sampler>,
         drawn: Option<Prepared>,
+        bar: Option<(u32, u32)>,
+        bar_disabled: bool,
+        bitmap: Option<Arc<Bitmap>>,
         changed: bool,
+    }
+
+    impl Work {
+        fn target_bar(&self) -> Option<(u32, u32)> {
+            if self.bar_disabled { None } else { self.bar }
+        }
     }
 
     static WORK: Mutex<Work> = Mutex::new(Work {
@@ -480,6 +491,9 @@ mod sampler {
         pending: None,
         spare: None,
         drawn: None,
+        bar: None,
+        bar_disabled: false,
+        bitmap: None,
         changed: false,
     });
     static WAKE: Condvar = Condvar::new();
@@ -525,9 +539,52 @@ mod sampler {
     pub(super) fn clear() {
         let previous = {
             let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *work)
+            // Hiding stats doesn't change the window fit or the F1 preference.
+            let empty = Work {
+                bar: work.bar,
+                bar_disabled: work.bar_disabled,
+                ..Work::default()
+            };
+            std::mem::replace(&mut *work, empty)
         };
-        drop(previous);
+        if let Some(old) = previous.bitmap {
+            side_bar::invalidate(Some(&old), None);
+        }
+    }
+
+    pub fn set_stats_in_bar(enabled: bool) {
+        refit(|work| work.bar_disabled = !enabled);
+    }
+
+    pub(crate) fn set_bar(area: Option<(u32, u32)>) {
+        refit(|work| work.bar = area);
+    }
+
+    fn refit(change: impl FnOnce(&mut Work)) {
+        let old = {
+            let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
+            let before = work.target_bar();
+            change(&mut work);
+            if before == work.target_bar() {
+                return;
+            }
+            if work.output.is_some() {
+                work.changed = true;
+                WAKE.notify_one();
+            }
+            work.bitmap.take()
+        };
+        if let Some(old) = old {
+            side_bar::invalidate(Some(&old), None);
+        }
+    }
+
+    pub(crate) fn paint_bar(hwnd: windows::Win32::Foundation::HWND) {
+        let current = || WORK.lock().unwrap_or_else(|e| e.into_inner()).bitmap.clone();
+        if !side_bar::paint(hwnd, current) {
+            // Use the usual upload until the next successful window fit.
+            set_bar(None);
+        }
     }
 
     fn stage(sampler: &Sampler) {
@@ -549,11 +606,11 @@ mod sampler {
     fn draw_panels() {
         let mut panel = None;
         loop {
-            let (session, output, figures) = {
+            let (session, output, bar, figures) = {
                 let work = WORK.lock().unwrap_or_else(|e| e.into_inner());
                 let mut work = WAKE.wait_while(work, |work| !work.changed).unwrap_or_else(|e| e.into_inner());
                 work.changed = false;
-                (work.session, work.output, work.pending.take())
+                (work.session, work.output, work.target_bar(), work.pending.take())
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(figures) = &figures {
@@ -563,13 +620,19 @@ mod sampler {
                 if *made_for != session {
                     return None;
                 }
-                prepare_corner(panel, output?)
+                let output = output?;
+                if let Some(bitmap) = bar.and_then(|area| side_bar::draw(panel, area)) {
+                    return Some((None, Some(Arc::new(bitmap))));
+                }
+                Some((prepare_corner(panel, output), None))
             }));
-            let ready = result.unwrap_or_else(|_| {
-                tracing::warn!("performance overlay: drawing panicked");
-                None
-            });
-            let previous = {
+            let (ready, bitmap) = result
+                .unwrap_or_else(|_| {
+                    tracing::warn!("performance overlay: drawing panicked");
+                    None
+                })
+                .unwrap_or_default();
+            let (_previous, old) = {
                 let mut work = WORK.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(figures) = figures
                     && work.spare.is_none()
@@ -578,13 +641,21 @@ mod sampler {
                 }
                 // A larger panel can fail to fit at the same output size.
                 // Clear the previous upload even when preparation returns None.
-                if work.session == session && work.output == output {
-                    std::mem::replace(&mut work.drawn, ready)
-                } else {
-                    ready
+                if work.session != session || work.output != output || work.target_bar() != bar {
+                    continue;
                 }
+                // Normal and generated frames both read drawn. Publish exactly one
+                // destination and leave all window calls outside the present lock.
+                (
+                    std::mem::replace(&mut work.drawn, ready),
+                    std::mem::replace(&mut work.bitmap, bitmap.clone()),
+                )
             };
-            drop(previous);
+            if (old.is_some() || bitmap.is_some())
+                && !side_bar::invalidate(old.as_deref(), bitmap.as_deref())
+            {
+                set_bar(None);
+            }
         }
     }
 
@@ -895,6 +966,16 @@ mod sampler {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn only_an_enabled_and_fitted_bar_redirects_stats() {
+            let mut work = Work::default();
+            assert_eq!(work.target_bar(), None);
+            work.bar = Some((440, 1440));
+            assert_eq!(work.target_bar(), work.bar);
+            work.bar_disabled = true;
+            assert_eq!(work.target_bar(), None);
+        }
 
         #[test]
         fn set_size_advances_toggles_monotonically_and_clears_when_off() {

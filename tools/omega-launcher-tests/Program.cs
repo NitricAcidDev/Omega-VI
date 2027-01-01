@@ -587,6 +587,34 @@ if (OperatingSystem.IsWindows())
     }
 }
 
+// Auto follows the game display, including the exact ratio and height cutoffs.
+{
+    foreach (var (width, height, expected) in new[]
+    {
+        (1920, 1080, ""), (1920, 1200, ""), (2160, 1440, ""), (1600, 1200, ""),
+        (0, 1080, ""), (3440, 0, ""), (-2200, -1000, ""), (2199, 1000, ""),
+        (2200, 1000, "2560x1080"), (3399, 1000, "2560x1080"), (3400, 1000, "3840x1080"),
+        (3440, 1439, "2560x1080"), (3440, 1440, "3440x1440"), (3840, 1599, "3440x1440"),
+        (3840, 1600, "3840x1600"), (5120, 2159, "3840x1600"), (5120, 2160, "5120x2160"),
+        (5120, 1439, "3840x1080"), (5120, 1440, "5120x1440"), (7680, 2160, "5120x1440"),
+    })
+        Check(RunnerEnvironment.WideOutput((width, height)) == expected, $"Auto output for {width}x{height}");
+    Check(RunnerEnvironment.WideOutput(null) == "", "No output override for an unknown monitor");
+    string[] sizes = ["1920x1080", "3440x1440", "5120x1440"];
+    Check(RunnerEnvironment.OutputResolution("", sizes, true, () => (3440, 1440)) == "3440x1440",
+        "Auto uses a wide size offered by the active runner");
+    Check(RunnerEnvironment.OutputResolution("", sizes, true, () => (3840, 1600)) == "",
+        "Auto never sends a size missing from the active runner");
+    Check(RunnerEnvironment.OutputResolution("1920x1080", sizes, true, () => (5120, 1440)) == "1920x1080",
+        "An explicit 16:9 size wins on a wide screen");
+    Check(RunnerEnvironment.OutputResolution("", sizes, false, () => (3440, 1440)) == "" &&
+          RunnerEnvironment.OutputResolution("3440x1440", sizes, false, () => (5120, 1440)) == "3440x1440",
+        "With Fill wide screens off the picker passes through unchanged");
+    Check(RunnerEnvironment.OutputResolution("", sizes, true, () => (3440, 1440), benchmark: true) == "" &&
+          RunnerEnvironment.OutputResolution("1920x1080", sizes, true, () => (3440, 1440), benchmark: true) == "1920x1080",
+        "Benchmarks keep both Auto and explicit sizes even with Fill wide screens on");
+}
+
 // Runner environment settings follow the launcher's explicit choices without leaking unsafe names.
 var runnerStart = new System.Diagnostics.ProcessStartInfo("runner.exe");
 runnerStart.Environment["LARP_PINGPONG_EXCHANGE"] = "0";

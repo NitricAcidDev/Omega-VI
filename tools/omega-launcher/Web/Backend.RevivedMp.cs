@@ -357,9 +357,7 @@ internal sealed partial class Backend
         string? frames = catalog.SingleOrDefault(row => row.Key == "frame_generation")?.Value;
         if (catalog.SingleOrDefault(row => row.Key == "frame_generator")?.Value == "xess" && frames is "2x" or "3x" or "4x")
             start.Environment["LARP_XESS_FG"] = frames[..1];
-        var output = catalog.SingleOrDefault(row => row.AtLaunch);
-        start.Environment.Remove("LARP_RESOLUTION");
-        if (output is { Value.Length: > 0 }) start.Environment["LARP_RESOLUTION"] = output.Value;
+        SetOutputResolution(start, catalog);
         ApplyAdvancedEnvironment(start);
         Directory.CreateDirectory(start.Environment["LARP_CACHE_DIR"]!);
         Directory.CreateDirectory(start.Environment["LARP_DATA_DIR"]!);
