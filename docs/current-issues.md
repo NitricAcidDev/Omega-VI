@@ -741,6 +741,9 @@ person, the FOV slider, and the rain override reset on a runner that exposes
 the rain catalog entry. No game was launched during the launcher tests.
 Also verify each owned-content choice in game with the corresponding purchased
 edition or pack; the launcher forwards the upstream store IDs but does not check ownership.
+The Game tab now labels those switches DLC 1 and DLC 2, hides a
+pack the game files do not carry, and keeps both labels when the DLC search
+cannot tell. The Windows launcher was not run on this Linux check.
 
 ## Launcher could not check Main (22 December 2026)
 

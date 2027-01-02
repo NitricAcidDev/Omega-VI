@@ -41,7 +41,7 @@ function handle(r) {
 }
 
 // ---- State ----
-let info = {}, values = {}, state = { enabled: {}, checks: { list: [] }, shaders: {}, trainer: {}, update: {} };
+let info = { showSpecialEdition: true, showBonusPack: true }, values = {}, state = { enabled: {}, checks: { list: [] }, shaders: {}, trainer: {}, update: {} };
 const rows = new Map();          // key -> [refresh functions]
 const recent = new Map();        // keys this page set in the last second (no flash for those)
 const allItems = SECTIONS.flatMap(s => s.items).filter(i => i.type !== "heading");
@@ -2221,6 +2221,13 @@ $$("#achFilter button").forEach(b => b.onclick = () => { achFilter = b.dataset.v
 function renderState() {
   $("#photosTab").hidden = state.photosEnabled === false;
   const s = state;
+  const showSpecial = s.showSpecialEdition !== false;
+  const showBonus = s.showBonusPack !== false;
+  if (info.showSpecialEdition !== showSpecial || info.showBonusPack !== showBonus) {
+    info.showSpecialEdition = showSpecial;
+    info.showBonusPack = showBonus;
+    filter();
+  }
   const gameCard = $(".game-card");
   window.updateSettingsNavigation?.();
   renderQualityPresets();
@@ -2587,6 +2594,8 @@ Promise.resolve().then(() => {
   info = r;
   values = r.values;
   state = r.state;
+  info.showSpecialEdition = state.showSpecialEdition !== false;
+  info.showBonusPack = state.showBonusPack !== false;
   showVersions(state.build);
   refreshQualityPresets().catch(error => toast(error.message));
   // The launcher inside a checkout is the developer launcher (DeveloperLauncher.cs).

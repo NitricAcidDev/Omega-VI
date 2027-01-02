@@ -42,7 +42,8 @@ window asks you to install it and try again (`web-startup.log` in the launcher's
   appear in the open launcher within a second.
 - **Settings → Game** groups game language, intro videos, camera, and weather.
   On compatible runners, **Rain fix** follows the launcher setting unless an
-  in-game override is active.
+  in-game override is active. **DLC 1** and **DLC 2** appear when
+  the game files carry those packs; if the search cannot tell, both labels stay.
 - **Mods** installs, removes and switches mods (see below).
 - **System** checks Windows, AVX2, memory and the page file, the graphics card and driver, the
   Visual C++ runtime, the .NET 10 SDK, Rust and Git, the game files, the runner, the DLSS files,
