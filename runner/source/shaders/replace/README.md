@@ -12,6 +12,7 @@ names another. The mechanism, the folder's lookup and what it checks: `crates/la
 - `<stage>`: `compute`, `pixel`, `vertex` or `mesh` (profiles `cs_6_6`, `ps_6_6`, `vs_6_6`, `ms_6_6`; entry
   `main`).
 - Nothing derived from the title's files goes in this folder beyond what the HLSL itself states.
+- The fog programs `8bbcbda6008eaa37` and `915ed81ea580a276` are used on NVIDIA. Other cards keep the title shader. `LARP_FOG_REPLACEMENTS=0` leaves them to the title.
 
 ## The one rule: you replace the code, not the interface
 

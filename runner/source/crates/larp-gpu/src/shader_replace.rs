@@ -186,6 +186,8 @@ const PROMOTIONS: &[(&str, [&str; 4])] = &[
     promotion_contract!("34fb51b8a0312e82.compute"),
     promotion_contract!("940c2635dc1312f4.compute"),
     promotion_contract!("f0c91b4d2578f5bf.compute"),
+    promotion_contract!("8bbcbda6008eaa37.compute"),
+    promotion_contract!("915ed81ea580a276.compute"),
 ];
 
 /// A usable file of the folder.
@@ -389,6 +391,35 @@ fn amd_leaves_program_to_title(hash: ReplacementHash) -> bool {
     amd_leaves_to_title(hash, larp_shader::emit::host_is_amd(), asked.as_deref())
 }
 
+/// Fog programs written for NVIDIA. AMD keeps the title shader: the
+/// replacement was slower over the whole screen on a Ryzen iGPU.
+/// Adapted from the Coroq contributors (GPL-3.0-or-later):
+/// `8bbcbda6008eaa37`, `915ed81ea580a276`. Named views use Omega's
+/// promoted table space.
+const FOG_PROGRAMS: [ReplacementHash; 2] = [
+    ReplacementHash(0x8bbc_bda6_008e_aa37),
+    ReplacementHash(0x915e_d81e_a580_a276),
+];
+
+/// `LARP_FOG_REPLACEMENTS`: unset on NVIDIA uses [`FOG_PROGRAMS`]. `0`,
+/// `off` or `false` leaves those programs to the title. Other cards keep
+/// the title shader.
+fn fog_replacements_on(nvidia: bool, asked: Option<&str>) -> bool {
+    if !nvidia {
+        return false;
+    }
+    !matches!(asked.map(str::trim), Some("0" | "off" | "false" | "no"))
+}
+
+fn fog_left_to_title(hash: ReplacementHash) -> bool {
+    if !FOG_PROGRAMS.contains(&hash) {
+        return false;
+    }
+    static ASKED: OnceLock<Option<String>> = OnceLock::new();
+    let asked = ASKED.get_or_init(|| std::env::var("LARP_FOG_REPLACEMENTS").ok());
+    !fog_replacements_on(larp_shader::emit::host_nvidia(), asked.as_deref())
+}
+
 fn face_rig_supported(amd: bool, wine: bool, wave: u32, null: u32, heap_view: u32) -> bool {
     amd && wine && wave == 64 && null == 999_999 && heap_view == 606_783
 }
@@ -556,7 +587,7 @@ impl Replacements {
     /// must agree. A missing or refused sidecar never falls back to -O3.
     fn active(&self, key: ReplacementKey, use_od: bool) -> Option<&File> {
         let base = self.files.get(&key)?;
-        if amd_leaves_program_to_title(key.0) {
+        if amd_leaves_program_to_title(key.0) || fog_left_to_title(key.0) {
             return None;
         }
         // rr-raw:begin
@@ -1871,6 +1902,19 @@ mod tests {
     }
 
     #[test]
+    fn fog_replacements_run_on_nvidia_unless_turned_off() {
+        use super::{FOG_PROGRAMS, fog_replacements_on};
+        assert!(fog_replacements_on(true, None));
+        assert!(!fog_replacements_on(false, None));
+        assert!(!fog_replacements_on(true, Some("0")));
+        assert!(!fog_replacements_on(true, Some("off")));
+        assert!(!fog_replacements_on(false, Some("1")));
+        assert!(fog_replacements_on(true, Some("1")));
+        assert_eq!(FOG_PROGRAMS[0].0, 0x8bbc_bda6_008e_aa37);
+        assert_eq!(FOG_PROGRAMS[1].0, 0x915e_d81e_a580_a276);
+    }
+
+    #[test]
     fn facial_rig_requires_wave64_on_wine_and_the_portable_heap_layout() {
         use super::face_rig_supported;
         assert!(face_rig_supported(true, true, 64, 999_999, 606_783));
@@ -2516,9 +2560,16 @@ mod tests {
             larp_shader::emit::promote_bindings_enabled()
         );
 
-        // Validate all 16 sidecar files for the 4 promoted replacements in `shaders/replace/`.
+        // Validate sidecar files for the promoted replacements in `shaders/replace/`.
         let replace_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shaders/replace");
-        for hash in ["2dc364df5d3278b8", "34fb51b8a0312e82", "940c2635dc1312f4", "f0c91b4d2578f5bf"] {
+        for hash in [
+            "2dc364df5d3278b8",
+            "34fb51b8a0312e82",
+            "940c2635dc1312f4",
+            "f0c91b4d2578f5bf",
+            "8bbcbda6008eaa37",
+            "915ed81ea580a276",
+        ] {
             let cbvs = super::read_cbvs(&replace_dir.join(format!("{hash}.compute.cbvs")))
                 .unwrap_or_else(|e| panic!("{hash}.cbvs: {e}"));
             let (_, srvs) = super::read_srvs(&replace_dir.join(format!("{hash}.compute.srvs")))

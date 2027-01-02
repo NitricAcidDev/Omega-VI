@@ -138,7 +138,7 @@ distinguish translation failures from host pipeline creation failures.
 The start waits for the pipelines the game is known to use and makes the rest
 behind the game. `OMEGA_PIPELINE_EARLY_START=0` waits for all of
 them. Warm-up also makes the needed ones; `OMEGA_PREPARE_PIPELINES=0` leaves
-them to the game. `shaderCacheRevision` in `runner/manifest.json` is 4.
+them to the game. `shaderCacheRevision` in `runner/manifest.json` is 5.
 
 Compare the same scene and graphics settings with Frame
 Generation off before attributing FPS or rendering changes to a runner change.
