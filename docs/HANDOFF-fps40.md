@@ -141,14 +141,15 @@ For picture bugs, come back with a checked cause. The owner does not want repeat
 | Driver crash binding a pipeline | wider bind lock, not proven in game |
 | Stutter and log spam | sections 3 and 4 |
 | First start on a new PC | still compiles about 6,000 graphics pipelines before they are known |
-| Upstream 0.9.2 leftovers | monitor choice and window placement, mod update checks, crash report naming, restoring Custom after a preset ([notes](upstream-092-port.md#not-done)) |
+| Upstream 0.9.2 leftovers | mod update checks, crash report naming ([notes](upstream-092-port.md#not-done)). Monitor choice and window placement shipped; restoring Custom after a preset is in the launcher. |
 | Owner-declined | controller remapping, mod profiles: do not add |
 
 ## 8. Built but not yet checked in game
 
-- Native keys: the newer wheel, per-action keys and menu wait; `228b5910` is not
-  even installed.
-- Compact FPS line and F3 panel.
+- Native keys: the newer wheel, per-action keys and menu wait. The 26 December
+  note named `228b5910`; that object is not in this checkout.
+- Compact FPS line and F3 panel. Both shipped in 4.0.0; current-issues still
+  records no in-game result for the compact line.
 - Narrower GPU waits with Raw on (FPS gain unmeasured).
 - Upstream 0.9.0 to 0.9.2 parts, including anything on a DualSense.
 - Neural Rendering staying available after a killed process.

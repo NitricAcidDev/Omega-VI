@@ -11,7 +11,7 @@ For older entries without a per-run resolution note, the source notes did not
 preserve the render and/or output resolution; treat those values as
 **resolution not recorded**, not as results at an assumed default.
 
-**RTX 5060 Ti 16 GB:** The latest reported story gameplay range is **15–25 base FPS**, depending on the scene, at 1920×1080 output; internal render resolution was not recorded. The logged measurements below come from earlier runs.
+**RTX 5060 Ti 16 GB:** Older story gameplay on this card was reported as **15–25 base FPS** at 1920×1080 output, with internal render resolution not recorded. Later tables on this page, including the 29 December sessions, sit above that range. Compare only like with like. The current goal is 40 base FPS.
 
 ## Two play sessions on the test builds · 29 December 2026
 

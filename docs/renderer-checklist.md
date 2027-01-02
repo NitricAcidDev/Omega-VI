@@ -17,7 +17,7 @@ Start with the shader cache reset. Work through one unchecked item at a time and
 - [ ] **Reflections and indoor lighting.** Verify the game's reflection path accounts for building geometry, including walls and ceilings. Render reflections at the scene's full resolution and verify that floors, glass, bottles and the aquarium stay stable and free of visible noise during a pan. Check that daylight through windows and indoor lamps illuminate the room correctly without blowing out glass or making it look like it emits light. Compare the same materials outdoors and test day and night. At Jason's house
   check the player's shading at wall edges and compare indoor smoke under
   daytime and nighttime lighting.
-- [ ] **Stable 30 base FPS.** Measure frame times with frame generation off. Run the same warmed Series S 1080p scenes after each optimization, including the interior, the dock, the beach and flight. Meet the 33.3 ms frame budget in gameplay and report spikes, GPU time, submission preparation, transfers, residency and pipeline drops. Log menu FPS separately.
+- [ ] **Stable 40 base FPS.** Measure frame times with frame generation off. Run the same warmed Series S 1080p scenes after each optimization, including the interior, the dock, the beach and flight. Meet the 25 ms frame budget in gameplay and report spikes, GPU time, submission preparation, transfers, residency and pipeline drops. Log menu FPS separately.
 
 ## Foxhound integration checklist
 
@@ -47,6 +47,6 @@ off for base frame-rate measurements.
   and Cancel, reuse valid caches, and allow retry after failure or cancellation.
   Verify cold and warm launches, cache invalidation, and cancellation before
   checking off this item. Schedule after the current renderer fixes.
-- [ ] **Player profiles.** Deferred until the renderer work is stable.
-  Support up to four local profiles with separate saves and settings, with
-  the current saves assigned to the first profile.
+- [x] **Player profiles.** Home has four slots. Profile 1 keeps the existing
+  settings and saves; the other profiles have their own graphics settings,
+  bindings, story and multiplayer saves, and achievement progress.

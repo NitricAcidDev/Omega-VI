@@ -1,10 +1,14 @@
 # FPS revamp plan for Omega Runner NG (15 December 2026)
 
-Goal: a locked 30 base FPS at native 1920×1080 (Series X, hardware RT, DLAA +
+This is the 15 December plan. The current goal is 40 base FPS
+([the 40 FPS handoff](HANDOFF-fps40.md)). The 30 FPS target below is that day's
+goal, kept as history.
+
+Goal then: a locked 30 base FPS at native 1920×1080 (Series X, hardware RT, DLAA +
 Ray Reconstruction, frame generation off) with 1% lows near 30, then 28–32 at
 3840×2160 output with DLSS Quality. This plan comes from reading the Runner NG
-source (upstream 0.7.3 plus `runner/patches/*.patch`) and from the 15 December
-runs in [performance.md](performance.md).
+source of that day (upstream 0.7.3 plus the patch files then in the tree) and
+from the 15 December runs in [performance.md](performance.md).
 
 ## Heavy-scene code audit · 19 December 2026
 

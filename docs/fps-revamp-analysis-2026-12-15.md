@@ -1,11 +1,12 @@
 # FPS revamp analysis, Runner NG (upstream 0.7.3), 15 December 2026
 
 Read-only code review of Omega Runner NG: upstream 0.7.3 (`8ae22b02`) plus
-`runner/patches/NNN-*.patch`, read in a scratch port clone
+the patch files then in the tree, read in a scratch port clone
 (branch `omega-063`). No game runs, benchmarks or builds were made for it.
-Line numbers are from that clone.
+Line numbers are from that clone. The current runner is `runner/source`;
+the current FPS goal is 40 base FPS.
 
-Targets: locked 30 base FPS at 1920×1080 native (DLAA), and 28–32 base FPS
+Targets then: locked 30 base FPS at 1920×1080 native (DLAA), and 28–32 base FPS
 at 3840×2160 output with DLSS Quality (2560×1440 render). Series X profile,
 hardware RT, Ray Reconstruction on, frame generation off, visuals unchanged.
 

@@ -5,9 +5,11 @@ Goal: the console picture (hardware ray tracing on, Ray Reconstruction on, no
 visual cuts) at the best frame rate that allows. Written from existing notes only:
 [performance.md](performance.md), [fps-revamp-analysis-2026-12-15.md](fps-revamp-analysis-2026-12-15.md),
 [debug-settings-map.md](debug-settings-map.md), the launcher catalog
-(`tools/omega-launcher/ui/catalog.js`) and upstream 0.7.3's settings table
-(`crates/larp-game/src/settings.rs`). **No game, benchmark or build was run for
+(`tools/omega-launcher/ui/catalog.js`) and the runner settings table
+(`runner/source/crates/larp-game/src/settings.rs`). **No game, benchmark or build was run for
 this page.** Anything that would need a measurement is under "Proposed tests".
+This page is 16 December advice. The current FPS goal is 40 base FPS; the 30
+FPS figures below are that day's measurements and estimates.
 
 ## Short answer
 
@@ -91,13 +93,13 @@ This is the best parity profile for this card if 30 matters more than 4K output.
 
 | Setting | Recommended | Picture | FPS effect |
 | --- | --- | --- | --- |
-| **Parity**: 1080p DLAA (the **1080p native** preset) | Series X, 1080p, DLAA | the sharpest, parity | 28–29 base (M); the 30 lock needs about −2.4 ms |
+| **Parity**: 1080p DLAA (the **1080p native** preset) | Series X, 1080p, DLAA | the sharpest, parity | 28–29 base (M); a 30 lock then needed about −2.4 ms |
 | 1080p DLSS Quality (the **720p → 1080p** preset, Series X) | 720p render | minor cut against DLAA (softer, but DLSS Quality at 1080p is still cleaner than the console's TAAU) | about 38–42 (E, wide) |
 | Ray tracing, Ray Reconstruction | Hardware, **On** | parity | RR 6.2 ms at 1080p (M) |
 | Everything else | as the 4K profile | | |
 
 Use DLAA if 28–29 is acceptable; use Quality only to get a stable 30 and
-headroom.
+headroom. The current goal is 40 base FPS.
 
 ## Which items break parity
 
