@@ -6,26 +6,25 @@ Older handoffs, written for the patch-file layout, are in Git history: `git show
 
 `<repo>` is the shared checkout and `<locks>` the shared coordination folder (see AGENTS.md).
 
-## 1. State on 25 December 2026
+## 1. State on 2 January 2027
 
 Fetch and read `git log` for anything newer.
 
 | What | State |
 | --- | --- |
-| Public Stable | [v4.0.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v4.0.0) (25 December): Omega native keys on by default, compact FPS line, new F3 panel; built by the Draft release workflow (build `0f5d489cf26081dc`). Tag at `7f919a3d`. Not played in its final build before release. |
+| Public Stable | [v4.2.0](https://github.com/NitricAcidDev/Omega-VI/releases/tag/v4.2.0) (1 January): the played runner of V1388 with Main's launcher; built by the Draft release workflow (build `0b532f9a529b8014`). Tag at `0030859f`. `VersionPrefix` is 4.2.0. Main is ahead of that tag. |
 | Nightly | One release, moved to the newest commit on Main; GitHub builds the runner from `runner/source`. |
 | Release notices | Publishing a Stable posts its notes to Fluxer (`fluxer-releases.yml`, secret `FLUXER_RELEASES_WEBHOOK`). |
 | AMD | Experimental, never tested on an AMD card. NVIDIA-only options are still shown there. |
-| 0.9.0 in game | No test result from the owner is recorded here. |
+| Runner | One runner, Omega Runner NG, source in `runner/source` (Vodka 0.9.1, `b97d1a94`). `patchSets` is empty. `shaderCacheRevision` is 4. Install `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. |
 
 Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 
 ### Next
 
-1. Check 4.0.0 in game (safe keypad, F3 panel, native keys), and collect results for 0.9.0 (checklist in [the port notes](docs/upstream-090-port.md)) and logs from AMD testers.
-2. The runner package cannot gain `licenses/OVERLAY-FONTS-OFL.txt` until the launcher accepts it
-   (`RunnerPackage.CoreFiles` rejects extra files); the licence is in the source download.
-3. FPS: the goal is now 40 base FPS (26 December). Measurements and ranked ideas for FPS,
+1. Play-check the open items in [current issues](docs/current-issues.md), including picture, sound, and launcher work that v4.2.0 shipped without a recorded in-game result. Collect logs from AMD testers.
+2. The runner slot holds `licenses/OVERLAY-FONTS-OFL.txt`. The published ZIP still uses the older exact file list: `Pack-OmegaRelease.ps1` combines that notice into `LICENSE`, and `RunnerPackage.CoreFiles` still names the six older files.
+3. FPS: the goal is 40 base FPS. Measurements and ranked ideas for FPS,
    picture and quality of life: [the 40 FPS handoff](docs/HANDOFF-fps40.md).
 4. Open picture issues (TV glass, elevator panels, dusk sun glare on water) and the rest in
    [current issues](docs/current-issues.md).
@@ -36,7 +35,7 @@ editions they own; this does not verify purchases.
 
 ## 2 and 3. Rules, locks and coordination
 
-In [AGENTS.md](AGENTS.md). Leave untracked files you did not make (such as `runner/patches/`) alone.
+In [AGENTS.md](AGENTS.md). Leave untracked files you did not make alone.
 
 ## 4. Building
 
@@ -55,8 +54,10 @@ In [AGENTS.md](AGENTS.md). Leave untracked files you did not make (such as `runn
 
 ## 5. Logs, settings and benches
 
-- Play logs and `darner-settings.txt`: `%LOCALAPPDATA%\Omega\darner`. The settings are the
-  owner's; copy them to a scratch folder for a bench.
+- Play logs: `%LOCALAPPDATA%\Omega\launcher-ng` (`game-stderr.log`) and the runner logs in
+  `%LOCALAPPDATA%\Omega\darner\logs`. Graphics settings are `settings.ini` at the profile root
+  (`%LOCALAPPDATA%\Omega` for profile 1); launcher keys shared with F1 are `runner-preferences.txt`
+  in `launcher-ng`. The settings are the owner's; copy them to a scratch folder for a bench.
 - Switches, bench method and past results: [performance](docs/performance.md) and the
   [flicker handoff](docs/flicker-handoff.md). Many notes there predate 0.9.0: patch numbers
   below 300 mean the 0.7.3 set, and some switches no longer exist. Check the source first.

@@ -20,7 +20,7 @@ More FPS and less RAM and VRAM with no loss of visual quality: the Series X prof
 ## The owner's PC
 
 - All work is local, in the shared checkout. No cloud threads unless the owner asks. Codex CLI is allowed; credit it in a commit only when it contributed to that commit. Resume after a usage limit resets.
-- The owner plays and tests in game. Never change their `darner-settings.txt` or saves (copy the settings to a scratch folder for a bench), and never remove a setting they use.
+- The owner plays and tests in game. Never change their `settings.ini`, `runner-preferences.txt` or saves (copy the settings to a scratch folder for a bench), and never remove a setting they use.
 - **While the game runs (`omega.exe`, `darner.exe`, `sixmoon.exe` or `larp.exe`), no cargo, rustc, build script or bench:** only read logs. If the owner starts it while a build or bench of yours runs, stop yours. Stop only processes you started, by id. Do not launch the game.
 - **Locks.** Before a build or bench check `<locks>\*.lock` and the process list, and wait for any lock. Create your own (`bench-<topic>.lock`), hold it only while you need the PC, and delete it when you finish, also after a failure.
 - Scripts exit by themselves: hidden, non-interactive, with a timeout; no `-NoExit`, `Read-Host` or `pause`. Delete your own temporary files and dumps. Deleting anything else needs the owner's OK.
@@ -53,14 +53,14 @@ More FPS and less RAM and VRAM with no loss of visual quality: the Series X prof
 
 ## Storage
 
-Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega-RunnerNG`, saves in `data`, runner settings and logs in `darner` (an older runner's name). The launcher moves older folders there on its first start, as `scripts\Move-OmegaStorage.ps1` does; an old folder is renamed `*.moved-to-Omega-<time>` when the new place was in use. Settings → Folders → **Storage location** moves everything elsewhere and leaves a junction, so paths stay the same.
+Omega keeps its files in `%LOCALAPPDATA%\Omega`: the runner in `Omega-RunnerNG`, saves in `data`, graphics settings in `settings.ini` at the profile root, launcher state in `launcher-ng`, and runner logs in `darner` (an older runner's name). The launcher moves older folders there on its first start, as `scripts\Move-OmegaStorage.ps1` does; an old folder is renamed `*.moved-to-Omega-<time>` when the new place was in use. Settings → Folders → **Storage location** moves everything elsewhere and leaves a junction, so paths stay the same.
 
 If an old install still keeps a `data` folder under its install root, tell the user it needs to migrate. Close the game normally before copying saves, run `.\scripts\Migrate-OldStorage.ps1 -LegacyRoot '<old install root>'` (it preserves existing files), verify the new location before launching, and keep the old folder as a backup.
 
 ## Release versions
 
 The launcher displays `Major.Minor.Hotfix` alongside the Git commit count,
-for example `v0.2.0 (build 868)`. Set the release version once in
+for example `v4.2.0 (build 868)`. Set the release version once in
 `tools/omega-launcher/OmegaLauncher.csproj` (`VersionPrefix`). At release
 cut, bump **Major** for breaking product changes, **Minor** for new features
 or backward-compatible improvements, or **Hotfix** for a fixes-only release.
