@@ -2,14 +2,19 @@
 
 These rules bind every agent (Claude, Codex or another tool). `<repo>` is the shared checkout and `<locks>` the shared coordination folder: `E:\Omega\repo` and `E:\Omega\logs-share` in the reference setup.
 
+## Project vault
+
+Project facts and shared memory live in the Obsidian vault at `/cursor/stores/self/docs/obsidian-vault/`. Every agent reads `Home.md` there first, then the matching note for the task. When project state changes, update that matching note. Keep the vault out of this repository. Do not copy game files, saves, logs, or closed binaries into it.
+
 ## Read little
 
 The notes and sources are large. Open what the task needs, not everything:
 
-1. [Code map](docs/code-map.md): where a change belongs, which files are huge, which test covers it.
-2. For a bug, search [current issues](docs/current-issues.md) for its words (`git grep -n "^## " -- docs/current-issues.md` lists the entries) and read only that section. Do the same in [performance results](docs/performance.md) before a performance change.
-3. [HANDOFF.md](HANDOFF.md) for release state, logs and benches; [runner build](docs/runner-build.md) for building; [launcher handoff](docs/HANDOFF-launcher.md) for the launcher, by section; [flicker handoff](docs/flicker-handoff.md) for tree, shadow or whole-frame flicker; [renderer checklists](docs/renderer-checklist.md) for the open renderer goals and how each is verified.
-4. `docs/archive/` holds old notes: search it, never read a file whole.
+1. The vault `Home.md` at `/cursor/stores/self/docs/obsidian-vault/Home.md`, then the matching vault note.
+2. [Code map](docs/code-map.md): where a change belongs, which files are huge, which test covers it.
+3. For a bug, search [current issues](docs/current-issues.md) for its words (`git grep -n "^## " -- docs/current-issues.md` lists the entries) and read only that section. Do the same in [performance results](docs/performance.md) before a performance change.
+4. [HANDOFF.md](HANDOFF.md) for release state, logs and benches; [runner build](docs/runner-build.md) for building; [launcher handoff](docs/HANDOFF-launcher.md) for the launcher, by section; [flicker handoff](docs/flicker-handoff.md) for tree, shadow or whole-frame flicker; [renderer checklists](docs/renderer-checklist.md) for the open renderer goals and how each is verified.
+5. `docs/archive/` holds old notes: search it, never read a file whole.
 
 Search with a path (`runner/source/crates/larp-gpu`, not the repository), then read the lines around the match. Never print a file over 100 KB. Send build and test output to a file and show only errors and the summary.
 
@@ -48,6 +53,7 @@ More FPS and less RAM and VRAM with no loss of visual quality: the Series X prof
 ## Notes
 
 - Record each diagnosis or verification in `docs/current-issues.md` and each measurement in `docs/performance.md`, in the same change. Keep an entry short: symptom, cause, switch, what is left to check. Remove an issue once verified and leave the evidence with the test notes. When you stop, write where and how to resume in the same push.
+- When project state changes, update the matching note in the Obsidian vault at `/cursor/stores/self/docs/obsidian-vault/`.
 - The repository is public: no personal or machine names. Say "the owner" or "the user", and `<repo>` or `<locks>` for paths.
 - Report briefly and plainly. Do the whole job and check it.
 
