@@ -469,6 +469,7 @@ internal sealed partial class Backend
         try
         {
             values = ReadLauncherValues(ReadLinesIfPresent(SettingsFile()) ?? []);
+            GameDlc.AdoptLegacyOwnedKeys(values);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -488,6 +489,7 @@ internal sealed partial class Backend
             List<string> lines = [.. (ReadLinesIfPresent(file) ?? ["# Shared by Omega VI Launcher and the F1 menu."])];
             WriteLines(file, lines, runner);
             var now = ReadLauncherValues(lines);
+            GameDlc.AdoptLegacyOwnedKeys(now);
             Reconcile(now);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -625,12 +627,27 @@ internal sealed partial class Backend
 
     private GameDlc.Scan DlcScan()
     {
-        string? directory = GameDirectory();
+        string? directory = SelectedGameFolder();
         if (dlcScanReady && dlcScanDirectory == directory) return dlcScan;
         dlcScanDirectory = directory;
         dlcScan = GameDlc.Find(directory);
         dlcScanReady = true;
         return dlcScan;
+    }
+
+    /// The folder chosen in the launcher, even before the game executable is confirmed.
+    private string? SelectedGameFolder()
+    {
+        string value = settings.Folder?.Trim() ?? "";
+        if (value.Length == 0) return GameDirectory();
+        try
+        {
+            return Directory.Exists(value) ? Path.GetFullPath(value) : GameDirectory();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return GameDirectory();
+        }
     }
 
     private string? GamePath()

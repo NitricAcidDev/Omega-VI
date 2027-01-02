@@ -43,9 +43,11 @@ window asks you to install it and try again (`web-startup.log` in the launcher's
 - **Settings → Game** groups game language, intro videos, camera, and weather.
   On compatible runners, **Rain fix** follows the launcher setting unless an
   in-game override is active. Owned-content switches use the pack display
-  name from `MicrosoftGame.config` or the package manifest when the game
-  files carry those packs. If the name cannot be read, the labels fall back
-  to **DLC 1** and **DLC 2**. If the search cannot tell, both fallback labels stay.
+  name from `MicrosoftGame.config` or the package manifest when the selected
+  game folder, or a pack beside or under it, carries those packs. If the
+  name cannot be read, the labels fall back to **DLC 1** and **DLC 2**. If
+  the search cannot tell, both fallback labels stay. The saved keys are
+  own DLC 1 and own DLC 2; an older saved key is still read.
 - **Mods** installs, removes and switches mods (see below).
 - **System** checks Windows, AVX2, memory and the page file, the graphics card and driver, the
   Visual C++ runtime, the .NET 10 SDK, Rust and Git, the game files, the runner, the DLSS files,

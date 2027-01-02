@@ -3,12 +3,13 @@ using System.Text.RegularExpressions;
 
 namespace OmegaLauncher.Web;
 
-/// Finds which owned-content packs the game folder actually carries, and the
+/// Finds which owned-content packs the selected game folder carries, and the
 /// labels the launcher shows for them. Each pack's display name comes from
 /// MicrosoftGame.config (ShellVisuals DefaultDisplayName) or the package
-/// manifest (DisplayName). When that name cannot be read, the first pack is
-/// DLC 1 and the second is DLC 2. When the files do not say which pack is
-/// present, both of those fallback labels stay visible.
+/// manifest (DisplayName), including packs beside or under that folder.
+/// When that name cannot be read, the first pack is DLC 1 and the second is
+/// DLC 2. When the files do not say which pack is present, both of those
+/// fallback labels stay visible.
 internal static class GameDlc
 {
     internal const string SpecialEditionLabel = "DLC 1";
@@ -16,6 +17,10 @@ internal static class GameDlc
     internal const string SpecialEditionStoreId = "9PN4LLBR8RCH";
     internal const string BonusPackStoreId = "9PLVSSH8849X";
     internal const string UltimateEditionStoreId = "9NNZSNHLR63L";
+    internal const string OwnDlc1Key = "OMEGA_OWN_DLC_1";
+    internal const string OwnDlc2Key = "OMEGA_OWN_DLC_2";
+    internal const string LegacyOwnDlc1Key = "OMEGA_OWN_ULTIMATE_EDITION";
+    internal const string LegacyOwnDlc2Key = "OMEGA_OWN_VICE_CITY_PACK";
 
     internal readonly record struct Scan(
         bool Known,
@@ -75,21 +80,11 @@ internal static class GameDlc
             string? specialName = null, bonusName = null;
             int seen = 0;
             ConsiderPath(gameDirectory, ref special, ref bonus);
+            ScanPackageRoot(gameDirectory, ref special, ref bonus, ref specialName, ref bonusName);
             ScanTree(gameDirectory, 0, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
             string? parent = Directory.GetParent(gameDirectory)?.FullName;
             if (parent is not null)
-            {
-                foreach (string sibling in Directory.EnumerateFileSystemEntries(parent))
-                {
-                    if (string.Equals(sibling, gameDirectory, StringComparison.OrdinalIgnoreCase)) continue;
-                    ConsiderPath(sibling, ref special, ref bonus);
-                    if (Directory.Exists(sibling) && LooksLikePack(Path.GetFileName(sibling)))
-                        ScanTree(sibling, 1, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
-                    else if (File.Exists(sibling))
-                        ReadManifest(sibling, ref special, ref bonus, ref specialName, ref bonusName);
-                    if (special && bonus && specialName is not null && bonusName is not null) break;
-                }
-            }
+                ScanBeside(gameDirectory, parent, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
             bool known = special || bonus;
             return new Scan(known, special, bonus, specialName, bonusName);
         }
@@ -101,11 +96,94 @@ internal static class GameDlc
 
     internal static Dictionary<string, string> ForLaunch(IReadOnlyDictionary<string, string> values, Scan scan)
     {
-        if (!scan.Known) return values as Dictionary<string, string> ?? new Dictionary<string, string>(values);
         var next = new Dictionary<string, string>(values);
-        if (!scan.SpecialEdition) next["OMEGA_OWN_ULTIMATE_EDITION"] = "";
-        if (!scan.BonusPack) next["OMEGA_OWN_VICE_CITY_PACK"] = "";
+        AdoptLegacyOwnedKeys(next);
+        if (!scan.Known) return next;
+        if (!scan.SpecialEdition)
+        {
+            next[OwnDlc1Key] = "";
+            next[LegacyOwnDlc1Key] = "";
+        }
+        if (!scan.BonusPack)
+        {
+            next[OwnDlc2Key] = "";
+            next[LegacyOwnDlc2Key] = "";
+        }
         return next;
+    }
+
+    /// Saved files may still use the old owned-content keys. Copy those values
+    /// onto the current keys when the current keys are absent.
+    internal static void AdoptLegacyOwnedKeys(IDictionary<string, string> values)
+    {
+        AdoptLegacyKey(values, OwnDlc1Key, LegacyOwnDlc1Key);
+        AdoptLegacyKey(values, OwnDlc2Key, LegacyOwnDlc2Key);
+    }
+
+    internal static bool OwnsDlc1(IReadOnlyDictionary<string, string> values) =>
+        OwnedOn(values, OwnDlc1Key, LegacyOwnDlc1Key);
+
+    internal static bool OwnsDlc2(IReadOnlyDictionary<string, string> values) =>
+        OwnedOn(values, OwnDlc2Key, LegacyOwnDlc2Key);
+
+    static void AdoptLegacyKey(IDictionary<string, string> values, string current, string legacy)
+    {
+        if (values.ContainsKey(current)) return;
+        if (values.TryGetValue(legacy, out string? value)) values[current] = value;
+    }
+
+    static bool OwnedOn(IReadOnlyDictionary<string, string> values, string current, string legacy)
+    {
+        if (values.TryGetValue(current, out string? value)) return value == "1";
+        return values.TryGetValue(legacy, out value) && value == "1";
+    }
+
+    static void ScanBeside(string gameDirectory, string parent, ref bool special, ref bool bonus,
+        ref string? specialName, ref string? bonusName, ref int seen)
+    {
+        IEnumerable<string> siblings;
+        try { siblings = Directory.EnumerateFileSystemEntries(parent); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+        foreach (string sibling in siblings)
+        {
+            try
+            {
+                if (string.Equals(sibling, gameDirectory, StringComparison.OrdinalIgnoreCase)) continue;
+                ConsiderPath(sibling, ref special, ref bonus);
+                if (Directory.Exists(sibling))
+                {
+                    ScanPackageRoot(sibling, ref special, ref bonus, ref specialName, ref bonusName);
+                    if (LooksLikePack(Path.GetFileName(sibling)) || PackageCarriesPack(sibling))
+                        ScanTree(sibling, 1, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
+                }
+                else if (File.Exists(sibling))
+                    ReadManifest(sibling, ref special, ref bonus, ref specialName, ref bonusName);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (special && bonus && specialName is not null && bonusName is not null) break;
+        }
+    }
+
+    static void ScanPackageRoot(string directory, ref bool special, ref bool bonus,
+        ref string? specialName, ref string? bonusName)
+    {
+        foreach (string folder in new[] { directory, Path.Combine(directory, "Content") })
+        {
+            if (!Directory.Exists(folder)) continue;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(folder); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+            foreach (string path in files)
+                ReadManifest(path, ref special, ref bonus, ref specialName, ref bonusName);
+        }
+    }
+
+    static bool PackageCarriesPack(string directory)
+    {
+        bool special = false, bonus = false;
+        string? specialName = null, bonusName = null;
+        ScanPackageRoot(directory, ref special, ref bonus, ref specialName, ref bonusName);
+        return special || bonus;
     }
 
     static void ScanTree(string directory, int depth, ref bool special, ref bool bonus,

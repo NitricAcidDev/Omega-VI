@@ -380,8 +380,8 @@ function hiddenItem(item) {
 
 function applyDlcLabels(s) {
   const labels = {
-    OMEGA_OWN_ULTIMATE_EDITION: (s && s.specialEditionLabel) || "DLC 1",
-    OMEGA_OWN_VICE_CITY_PACK: (s && s.bonusPackLabel) || "DLC 2",
+    OMEGA_OWN_DLC_1: (s && s.specialEditionLabel) || "DLC 1",
+    OMEGA_OWN_DLC_2: (s && s.bonusPackLabel) || "DLC 2",
   };
   for (const [key, label] of Object.entries(labels)) {
     const item = byKey[key];
@@ -1381,7 +1381,7 @@ const PREVIEW_GROUPS = {
     ["General", ["OMEGA_ENV_LARP_GAME_LANGUAGE", "OMEGA_SKIP_BINK"]],
     ["Camera", ["first_person", "first_person_fov", "OMEGA_ENV_OMEGA_FIRST_PERSON_GAME_SWITCH"]],
     ["Fixes", ["OMEGA_STEADIER_SOUND", "OMEGA_ENV_LARP_WEATHER_FIX", "OMEGA_ENV_LARP_RAIN_FIX", "rain_fix"]],
-    ["Owned content", ["OMEGA_OWN_ULTIMATE_EDITION", "OMEGA_OWN_VICE_CITY_PACK"]],
+    ["Owned content", ["OMEGA_OWN_DLC_1", "OMEGA_OWN_DLC_2"]],
   ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
     ["Upscaling", ["upscaler", "upscaler_mode", "auto_resolution", "auto_resolution_target", "auto_resolution_lowest",

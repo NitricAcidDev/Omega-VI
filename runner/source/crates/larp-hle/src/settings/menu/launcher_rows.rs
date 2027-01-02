@@ -261,7 +261,7 @@ mod tests {
         let sections = &catalog[catalog.find("const SECTIONS").unwrap()..catalog.find("const LAUNCHER_DEFAULTS").unwrap()];
         // In F1 under its own name, the launcher's alone, or owned content.
         let left_out = ["OMEGA_ENV_LARP_RAIN_FIX", "OMEGA_PROMPTS", "OMEGA_PANEL", "OMEGA_PRELOAD_JOBS",
-            "OMEGA_OWN_ULTIMATE_EDITION", "OMEGA_OWN_VICE_CITY_PACK", "OMEGA_PHOTOS_DIR",
+            "OMEGA_OWN_DLC_1", "OMEGA_OWN_DLC_2", "OMEGA_PHOTOS_DIR",
             "OMEGA_GAME_DISPLAY", "OMEGA_ENV_LARP_WINDOW_MEMORY"];
         for part in sections.split("key: \"OMEGA_").skip(1) {
             let key = format!("OMEGA_{}", &part[..part.find('"').unwrap()]);

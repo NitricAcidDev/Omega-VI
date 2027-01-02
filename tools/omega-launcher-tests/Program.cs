@@ -676,10 +676,14 @@ RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_EN
 Check(!runnerStart.Environment.ContainsKey("LARP_GAME_LANGUAGE") && runnerStart.Environment["LARP_RAIN_FIX"] == "0",
     "System default clears the game locale and keeps independent weather settings");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
-    ["OMEGA_OWN_ULTIMATE_EDITION"] = "1", ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
+    ["OMEGA_OWN_DLC_1"] = "1", ["OMEGA_OWN_DLC_2"] = "1" });
 Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X", "Owned content forwards both store IDs");
-RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_OWN_DLC_2"] = "1" });
 Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content forwards only the selected pack");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
+    ["OMEGA_OWN_ULTIMATE_EDITION"] = "1", ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
+Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X",
+    "Saved own DLC 1 and own DLC 2 still read the old keys");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
 Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
 {
@@ -702,7 +706,7 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         Check(namedBase.SpecialEditionLabel == "DLC 1" && namedBase.BonusPackLabel == "DLC 2",
             "The base game display name is not used as a DLC label");
 
-        string special = Directory.CreateDirectory(Path.Combine(root, "RockstarGamesInc.SpecialEditionContent")).FullName;
+        string special = Directory.CreateDirectory(Path.Combine(root, "AddonPack")).FullName;
         File.WriteAllText(Path.Combine(special, "MicrosoftGame.config"),
             "<Game><StoreId>9PN4LLBR8RCH</StoreId><ShellVisuals DefaultDisplayName=\"Special Edition Content\"/></Game>");
         var onlySpecial = GameDlc.Find(game);
@@ -736,8 +740,8 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
 
         var launch = GameDlc.ForLaunch(new Dictionary<string, string>
         {
-            ["OMEGA_OWN_ULTIMATE_EDITION"] = "1",
-            ["OMEGA_OWN_VICE_CITY_PACK"] = "1",
+            ["OMEGA_OWN_DLC_1"] = "1",
+            ["OMEGA_OWN_DLC_2"] = "1",
         }, onlyBonus);
         RunnerEnvironment.Apply(runnerStart, launch);
         Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X",

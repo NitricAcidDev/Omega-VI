@@ -733,12 +733,13 @@ person, the FOV slider, and the rain override reset on a runner that exposes
 the rain catalog entry. No game was launched during the launcher tests.
 Also verify each owned-content choice in game with the corresponding purchased
 edition or pack; the launcher forwards the upstream store IDs but does not check ownership.
-The Game tab now labels those switches from the pack display name in
+The Game tab labels those switches from the pack display name in
 `MicrosoftGame.config` (`DefaultDisplayName`) or the package manifest
-(`DisplayName`). If that name cannot be read, the labels fall back to DLC 1
-and DLC 2. A pack the game files do not carry is hidden, and both fallback
-labels stay when the DLC search cannot tell. The Windows launcher was not
-run on this Linux check.
+(`DisplayName`) in the selected game folder, including packs beside or
+under that folder. If that name cannot be read, the labels fall back to
+DLC 1 and DLC 2. A pack the game files do not carry is hidden, and both
+fallback labels stay when the DLC search cannot tell. The saved keys are
+own DLC 1 and own DLC 2; an older saved key is still read.
 
 ## Launcher could not check Main (22 December 2026)
 
