@@ -59,7 +59,8 @@ internal sealed partial class Launcher
             var g = gpu.Value;
             double gib = g.MemoryMb / 1024.0;
             checks.Add(new("Direct3D 12 graphics card", g.MemoryMb >= 6000 ? Level.Ok : g.MemoryMb >= 3500 ? Level.Warning : Level.Required,
-                $"{g.Name} · {gib:0.#} GB" + (g.MemoryMb >= 6000 ? "" : " · under 6 GB of graphics memory")));
+                $"{g.Name} · {gib:0.#} GB" + (g.MemoryMb >= 6000 ? "" : " · under 6 GB of graphics memory")
+                    + (g.Vendor is "AMD" or "Intel" ? $" · {g.Vendor} support is experimental: FSR or XeSS instead of DLSS" : "")));
             string version = g.Vendor == "NVIDIA" && NvidiaDriverVersion(g.DriverVersion) is { } nv ? nv : g.DriverVersion;
             var age = g.DriverDate is { } date ? DateTime.Now - date : (TimeSpan?)null;
             bool old = age is { TotalDays: > 240 };
@@ -101,7 +102,7 @@ internal sealed partial class Launcher
             bool custom = inputs.StreamlineFolder.Length > 0;
             string slDir = custom ? inputs.StreamlineFolder : Path.Combine(slot, "streamline");
             bool sl = PreviewStreamlinePresent(slDir);
-            checks.Add(new("NVIDIA Streamline", sl ? Level.Ok : Level.Required,
+            checks.Add(new("Streamline (DLSS files)", sl ? Level.Ok : Level.Required,
                 sl ? slDir : custom
                     ? "The selected Streamline folder is missing required DLLs. Change it under Settings → Folders."
                     : "Streamline files are missing. Use Repair in Setup & Updates."));

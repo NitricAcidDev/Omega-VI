@@ -813,7 +813,7 @@ function chooseConsole(choice) {
     if (state.proMode) return;
     const gb = state.videoMemoryGb;
     confirmBox({ title: "Use PS5 Pro settings?", yes: "Use PS5 Pro", cmd: "proMode", args: { on: true },
-      text: "Series X with higher graphics settings, Ray Reconstruction, Reflex Boost and, on RTX cards, Raw reflections. They are Omega's choice, not values read from a PS5 Pro. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
+      text: "Series X with higher graphics settings. NVIDIA cards also get Ray Reconstruction and Reflex Boost, and RTX cards Raw reflections. They are Omega's choice, not values read from a PS5 Pro. Expect lower FPS. It uses about 1.1 GB more video memory and is not recommended below 12 GB."
         + (gb > 0 && gb < 11.5 ? `\n\nThis graphics card has ${gb} GB, so it may stutter or crash.` : "")
         + "\n\nYour current settings are kept and come back when you choose Series X or Series S." });
   } else if (state.proMode) {
@@ -885,7 +885,7 @@ const PICTURE_PRESETS = [
   ["max-fps", "Max FPS", "Highest FPS for 8 GB cards, softer picture. DLSS or FSR Performance, textures 1 level down, 50% draw distance, 40% crowds and traffic, 2x frame generation. On RTX cards it turns Raw reflections and Ray Reconstruction off."],
   ["performance", "Performance", "Smooth FPS with a clean picture. DLSS or FSR Balanced, 70% draw distance, 50% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
   ["balanced", "Balanced", "Sharpness and FPS. DLSS or FSR Quality, 80% draw distance, 75% crowds and traffic, 2x frame generation. On RTX cards also Raw reflections, Ray Reconstruction and Omega's tuning."],
-  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation, Ray Reconstruction and sharper moving reflections. On RTX cards also Raw reflections and Omega's tuning."],
+  ["high-quality", "Quality", "Full draw distance, crowds and traffic with DLSS or FSR Quality, 2x frame generation and sharper moving reflections. On RTX cards also Ray Reconstruction, Raw reflections and Omega's tuning."],
 ];
 let activeQualityPreset = "current";
 let qualityPresetBusy = false;
@@ -1321,6 +1321,7 @@ const SHORT_GRAPHICS_HELP = {
   texture_filtering: "High also sharpens surfaces the game filters more simply. New, may cost some FPS. Applies on the next launch.",
   full_reflections: "Traces reflections at full detail. Costs some FPS. Applies on the next launch.",
   raw_reflections: "Sharper, fuller reflections, mostly on water. Costs some FPS and video memory. Needs DLSS with Ray Reconstruction on, and keeps both on. Applies on the next launch.",
+  ray_regeneration: "AMD FSR Ray Regeneration. Denoises ray-traced lighting on a Radeon RX 9000 card. Off leaves the game's own filter.",
   discord_presence: "Shows on Discord that you are playing with Omega VI: the mode (Story, Sandbox or the multiplayer mod) and, online, the server name and how many players are in. No names, addresses or paths. Works while playing.",
   preview_rt: "Enables hardware ray tracing. Applies on the next launch.",
   rain_fix: "An in-game override is active. Choose Follow launcher to use the switch above.",
@@ -1334,7 +1335,7 @@ const PREVIEW_SECTIONS = {
   lighting_quality: "lighting", directional_shadow_quality: "lighting",
   local_shadow_quality: "lighting", volumetrics_quality: "lighting", volumetrics_lighting_quality: "lighting",
   water_lighting_quality: "lighting", bvh_quality: "lighting",
-  ray_reconstruction: "picture", global_illumination_quality: "lighting",
+  ray_reconstruction: "picture", ray_regeneration: "picture", global_illumination_quality: "lighting",
   reflection_quality: "reflections", mirror_quality: "reflections", ssro_sample_count: "reflections",
   rt_directional_shadows: "lighting",
   water_reflection_res_x: "reflections", water_reflection_res_y: "reflections", water_reflection_ssr: "reflections",
@@ -1366,7 +1367,7 @@ const PREVIEW_GROUPS = {
   ],
   picture: [["Output", ["resolution", "frame_rate", "frame_pacing"]],
     ["Upscaling", ["upscaler", "upscaler_mode", "auto_resolution", "auto_resolution_target", "auto_resolution_lowest",
-      "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction"]],
+      "upscaler_sharpening", "upscaler_sharpener", "ray_reconstruction", "ray_regeneration"]],
     ["Textures", ["texture_detail", "texture_sharpness", "anisotropic_filtering", "texture_filtering", "manual_mip_bias"]]],
   display: [["Window", ["display_mode", "vsync", "sync_interval", "discord_presence"]],
     ["HDR", ["hdr", "hdr_peak_brightness", "hdr_black_level", "hdr_brightness", "hdr_paper_white"]]],

@@ -1,13 +1,15 @@
 //! AMD's FidelityFX runtime on the host: the loader
 //! `amd_fidelityfx_loader_dx12.dll` and the effect libraries beside it
-//! (`amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`),
-//! from the folder `LARP_FSR_PATH` names. FSR upscaling ([`crate::dlss`])
-//! and FSR frame generation ([`crate::dlssfg`]) call it through [`api`].
+//! (`amd_fidelityfx_upscaler_dx12.dll`, `amd_fidelityfx_framegeneration_dx12.dll`,
+//! `amd_fidelityfx_denoiser_dx12.dll`),
+//! from the folder `LARP_FSR_PATH` names. FSR upscaling ([`crate::dlss`]),
+//! FSR frame generation ([`crate::dlssfg`]) and FSR Ray Regeneration
+//! ([`crate::rregen`]) call it through [`api`].
 //!
 //! The runtime is loaded and called by function pointer, not linked:
 //! nothing of AMD's is part of this program. Its API is the public one of
 //! the SDK's headers (`ffx_api.h`, `dx12/ffx_api_dx12.h`, `ffx_upscale.h`,
-//! `ffx_framegeneration.h`): five calls taking chains of descriptions, each
+//! `ffx_framegeneration.h`, `ffx_denoiser.h`): five calls taking chains of descriptions, each
 //! headed by its type and the next in the chain. The loader picks, for each
 //! effect, the newest version the device has (FSR 4 on the AMD cards that
 //! have it, else FSR 3.1); [`prepare`] says which versions it offers.
@@ -42,6 +44,14 @@ pub const DISPATCH_FRAMEGENERATION_PREPARE_CAMERAINFO: u64 = 0x0002_000A;
 pub const QUERY_FRAMEGENERATION_GPU_MEMORY_USAGE: u64 = 0x0002_0007;
 pub const DISPATCH_FRAMEGENERATION_PREPARE_V2: u64 = 0x0002_000C;
 pub const CREATE_FRAMEGENERATION_VERSION: u64 = 0x0002_000E;
+/// Denoiser (`ffx_denoiser.h`, FSR SDK 2.4.0 / Ray Regeneration 1.2.1).
+pub const CREATE_DENOISER: u64 = 0x0005_0001;
+pub const DISPATCH_DENOISER: u64 = 0x0005_0041;
+pub const DISPATCH_DENOISER_INDIRECT_SPECULAR: u64 = 0x0005_0048;
+pub const DENOISER_VERSION: u32 = (1 << 22) | (2 << 12) | 1;
+pub const DENOISER_SIGNAL_INDIRECT_SPECULAR: u32 = 1 << 5;
+pub const DENOISER_DISPATCH_RESET: u32 = 1 << 0;
+pub const DENOISER_DISPATCH_NON_ENCODED_ALBEDO: u32 = 1 << 1;
 
 /// `FfxApiResourceState`: the state a resource named in a description is
 /// in, and is left in, around the call that records with it.
@@ -401,5 +411,8 @@ fn load() -> Result<String, String> {
     };
     let upscaler = names(CREATE_UPSCALE);
     let framegeneration = names(CREATE_FRAMEGENERATION);
-    Ok(format!("FidelityFX loader {path}; upscaler versions {upscaler}; frame generation versions {framegeneration}"))
+    let denoiser = names(CREATE_DENOISER);
+    Ok(format!(
+        "FidelityFX loader {path}; upscaler versions {upscaler}; frame generation versions {framegeneration}; Ray Regeneration versions {denoiser}"
+    ))
 }

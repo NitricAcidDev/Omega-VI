@@ -371,6 +371,10 @@ impl Map {
     }
 }
 
+pub(crate) fn gbuffer_map() -> Option<&'static Map> {
+    map().and_then(Result::ok)
+}
+
 fn map() -> Option<Result<&'static Map, &'static str>> {
     static MAP: OnceLock<Option<Result<Map, String>>> = OnceLock::new();
     MAP.get_or_init(|| {

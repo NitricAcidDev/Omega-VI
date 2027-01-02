@@ -173,7 +173,7 @@ internal sealed partial class Launcher : Form
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
-    /// The NVIDIA RTX card with the most memory (nvidia-smi), for Recommended settings.
+    /// The NVIDIA RTX card with the most memory (nvidia-smi), read first for Recommended settings.
     internal static async Task<(string Name, int MemoryMb)?> ReadGraphicsCard()
     {
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"))
@@ -210,6 +210,11 @@ internal sealed partial class Launcher : Form
             return null;
         }
     }
+
+    /// A card from Windows' adapter list, its memory rounded to whole GB (the driver reports a
+    /// little under the card's size). Null where no memory is listed.
+    internal static (string Name, int MemoryMb)? AdapterCard(Adapter? adapter) =>
+        adapter is { MemoryMb: > 0 } card ? (card.Name, (int)((card.MemoryMb + 512) / 1024 * 1024)) : null;
 
     /// Whether the runner (or an older install's) is running.
     internal static bool RunnerIsRunning()

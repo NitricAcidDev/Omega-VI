@@ -46,7 +46,7 @@ internal static class PicturePresets
     internal static readonly string[] ModelKeys = ["ray_reconstruction", "raw_reflections"];
 
     /// The rows that make a preset what it is.
-    internal static Dictionary<string, string> Graphics(Preset preset, bool rtx)
+    internal static Dictionary<string, string> Graphics(Preset preset, bool rtx, bool rayRegen)
     {
         var rows = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -57,17 +57,24 @@ internal static class PicturePresets
         };
         if (rtx)
             foreach (string key in ModelKeys) rows[key] = preset.Raw ? "on" : "off";
+        else if (rayRegen)
+            rows["ray_regeneration"] = preset.Raw ? "on" : "off";
         return rows;
     }
 
+    /// The rows that make a preset what it is.
+    internal static Dictionary<string, string> Graphics(Preset preset, bool rtx) => Graphics(preset, rtx, false);
+
     /// The reflection rows that go with a preset; `from` is the preset chosen before it.
     internal static (Dictionary<string, string> Graphics, Dictionary<string, string> Tuning) Reflections(
-        Preset preset, string? from, bool rtx)
+        Preset preset, string? from, bool rtx, bool rayRegen = false)
     {
         var graphics = new Dictionary<string, string>(StringComparer.Ordinal);
         var tuning = new Dictionary<string, string>(StringComparer.Ordinal);
         if (rtx)
             foreach (var row in Tuning) tuning[row.Key] = preset.Raw ? row.On : row.Off;
+        else if (rayRegen)
+            graphics["ray_regeneration"] = preset.Raw ? "on" : "off";
         else if (preset.Id == QualityId || from == QualityId)
         {
             bool quality = preset.Id == QualityId;
@@ -81,4 +88,24 @@ internal static class PicturePresets
     internal static bool IsRtx(string? name) =>
         name is not null && name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) &&
         name.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries).Contains("RTX", StringComparer.OrdinalIgnoreCase);
+
+    /// Whether the card's name is a Radeon RX 9000, which FSR Ray Regeneration needs.
+    internal static bool IsRayRegen(string? name)
+    {
+        if (name is null) return false;
+        if (!name.Contains("AMD", StringComparison.OrdinalIgnoreCase) &&
+            !name.Contains("Radeon", StringComparison.OrdinalIgnoreCase)) return false;
+        var parts = name.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            string part = parts[i];
+            if (part.Equals("RX", StringComparison.OrdinalIgnoreCase) && i + 1 < parts.Length)
+                part = parts[i + 1];
+            else if (part.StartsWith("RX", StringComparison.OrdinalIgnoreCase) && part.Length > 2)
+                part = part[2..];
+            else continue;
+            if (part.Length >= 4 && part[0] == '9' && part.Take(4).All(char.IsAsciiDigit)) return true;
+        }
+        return false;
+    }
 }
