@@ -378,6 +378,24 @@ function hiddenItem(item) {
   return !!(item.when && !info[item.when]);
 }
 
+function applyDlcLabels(s) {
+  const labels = {
+    OMEGA_OWN_ULTIMATE_EDITION: (s && s.specialEditionLabel) || "DLC 1",
+    OMEGA_OWN_VICE_CITY_PACK: (s && s.bonusPackLabel) || "DLC 2",
+  };
+  for (const [key, label] of Object.entries(labels)) {
+    const item = byKey[key];
+    if (!item || !label) continue;
+    item.label = label;
+    (rows.get(key) || []).forEach(({ row }) => {
+      const name = row.querySelector(".label");
+      if (name) name.textContent = label;
+      row.search = (label + " " + (item.help || "") + " " + item.key).toLowerCase();
+      row.querySelectorAll("[aria-label]").forEach(node => node.setAttribute("aria-label", label));
+    });
+  }
+}
+
 function refreshAll() {
   rows.forEach(list => list.forEach(x => x.refresh()));
   refreshGame();
@@ -2223,9 +2241,15 @@ function renderState() {
   const s = state;
   const showSpecial = s.showSpecialEdition !== false;
   const showBonus = s.showBonusPack !== false;
-  if (info.showSpecialEdition !== showSpecial || info.showBonusPack !== showBonus) {
+  const specialLabel = s.specialEditionLabel || "DLC 1";
+  const bonusLabel = s.bonusPackLabel || "DLC 2";
+  if (info.showSpecialEdition !== showSpecial || info.showBonusPack !== showBonus
+      || info.specialEditionLabel !== specialLabel || info.bonusPackLabel !== bonusLabel) {
     info.showSpecialEdition = showSpecial;
     info.showBonusPack = showBonus;
+    info.specialEditionLabel = specialLabel;
+    info.bonusPackLabel = bonusLabel;
+    applyDlcLabels(s);
     filter();
   }
   const gameCard = $(".game-card");
@@ -2596,6 +2620,7 @@ Promise.resolve().then(() => {
   state = r.state;
   info.showSpecialEdition = state.showSpecialEdition !== false;
   info.showBonusPack = state.showBonusPack !== false;
+  applyDlcLabels(state);
   showVersions(state.build);
   refreshQualityPresets().catch(error => toast(error.message));
   // The launcher inside a checkout is the developer launcher (DeveloperLauncher.cs).

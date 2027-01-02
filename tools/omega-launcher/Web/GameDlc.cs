@@ -1,9 +1,14 @@
+using System.Net;
+using System.Text.RegularExpressions;
+
 namespace OmegaLauncher.Web;
 
 /// Finds which owned-content packs the game folder actually carries, and the
-/// labels the launcher shows for them. The first pack is DLC 1 and the second
-/// is DLC 2. When the files do not say which pack is present, both of those
-/// labels stay visible.
+/// labels the launcher shows for them. Each pack's display name comes from
+/// MicrosoftGame.config (ShellVisuals DefaultDisplayName) or the package
+/// manifest (DisplayName). When that name cannot be read, the first pack is
+/// DLC 1 and the second is DLC 2. When the files do not say which pack is
+/// present, both of those fallback labels stay visible.
 internal static class GameDlc
 {
     internal const string SpecialEditionLabel = "DLC 1";
@@ -12,10 +17,19 @@ internal static class GameDlc
     internal const string BonusPackStoreId = "9PLVSSH8849X";
     internal const string UltimateEditionStoreId = "9NNZSNHLR63L";
 
-    internal readonly record struct Scan(bool Known, bool SpecialEdition, bool BonusPack)
+    internal readonly record struct Scan(
+        bool Known,
+        bool SpecialEdition,
+        bool BonusPack,
+        string? SpecialEditionName = null,
+        string? BonusPackName = null)
     {
         internal bool ShowSpecialEdition => !Known || SpecialEdition;
         internal bool ShowBonusPack => !Known || BonusPack;
+        internal string SpecialEditionLabel =>
+            string.IsNullOrWhiteSpace(SpecialEditionName) ? GameDlc.SpecialEditionLabel : SpecialEditionName;
+        internal string BonusPackLabel =>
+            string.IsNullOrWhiteSpace(BonusPackName) ? GameDlc.BonusPackLabel : BonusPackName;
     }
 
     static readonly string[] SpecialEditionMarkers =
@@ -39,6 +53,17 @@ internal static class GameDlc
     const int MaxDepth = 6;
     const int MaxEntries = 40_000;
     const int MaxManifestBytes = 256 * 1024;
+    const int MaxLabelLength = 256;
+
+    static readonly Regex DefaultDisplayName = new(
+        @"DefaultDisplayName\s*=\s*[""']([^""']+)[""']",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    static readonly Regex AppxDisplayName = new(
+        @"<(?:[\w.]+:)?DisplayName(?:\s[^>]*)?>([^<]+)</(?:[\w.]+:)?DisplayName>",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    static readonly Regex VisualElementsDisplayName = new(
+        @"VisualElements\b[^>]*\bDisplayName\s*=\s*[""']([^""']+)[""']",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     internal static Scan Find(string? gameDirectory)
     {
@@ -47,9 +72,10 @@ internal static class GameDlc
         {
             if (!Directory.Exists(gameDirectory)) return default;
             bool special = false, bonus = false;
+            string? specialName = null, bonusName = null;
             int seen = 0;
             ConsiderPath(gameDirectory, ref special, ref bonus);
-            ScanTree(gameDirectory, 0, ref special, ref bonus, ref seen);
+            ScanTree(gameDirectory, 0, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
             string? parent = Directory.GetParent(gameDirectory)?.FullName;
             if (parent is not null)
             {
@@ -58,12 +84,14 @@ internal static class GameDlc
                     if (string.Equals(sibling, gameDirectory, StringComparison.OrdinalIgnoreCase)) continue;
                     ConsiderPath(sibling, ref special, ref bonus);
                     if (Directory.Exists(sibling) && LooksLikePack(Path.GetFileName(sibling)))
-                        ScanTree(sibling, 1, ref special, ref bonus, ref seen);
-                    if (special && bonus) break;
+                        ScanTree(sibling, 1, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
+                    else if (File.Exists(sibling))
+                        ReadManifest(sibling, ref special, ref bonus, ref specialName, ref bonusName);
+                    if (special && bonus && specialName is not null && bonusName is not null) break;
                 }
             }
             bool known = special || bonus;
-            return new Scan(known, special, bonus);
+            return new Scan(known, special, bonus, specialName, bonusName);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -80,18 +108,22 @@ internal static class GameDlc
         return next;
     }
 
-    static void ScanTree(string directory, int depth, ref bool special, ref bool bonus, ref int seen)
+    static void ScanTree(string directory, int depth, ref bool special, ref bool bonus,
+        ref string? specialName, ref string? bonusName, ref int seen)
     {
-        if (depth > MaxDepth || seen >= MaxEntries || (special && bonus)) return;
+        if (depth > MaxDepth || seen >= MaxEntries) return;
+        if (special && bonus && specialName is not null && bonusName is not null) return;
         IEnumerable<string> entries;
         try { entries = Directory.EnumerateFileSystemEntries(directory); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         foreach (string path in entries)
         {
-            if (seen++ >= MaxEntries || (special && bonus)) return;
+            if (seen++ >= MaxEntries) return;
+            if (special && bonus && specialName is not null && bonusName is not null) return;
             ConsiderPath(path, ref special, ref bonus);
-            if (File.Exists(path)) ReadManifest(path, ref special, ref bonus);
-            else if (Directory.Exists(path)) ScanTree(path, depth + 1, ref special, ref bonus, ref seen);
+            if (File.Exists(path)) ReadManifest(path, ref special, ref bonus, ref specialName, ref bonusName);
+            else if (Directory.Exists(path))
+                ScanTree(path, depth + 1, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
         }
     }
 
@@ -102,7 +134,8 @@ internal static class GameDlc
         if (Matches(name, BonusPackMarkers)) bonus = true;
     }
 
-    static void ReadManifest(string path, ref bool special, ref bool bonus)
+    static void ReadManifest(string path, ref bool special, ref bool bonus,
+        ref string? specialName, ref string? bonusName)
     {
         string name = Path.GetFileName(path);
         if (!IsManifest(name)) return;
@@ -111,10 +144,57 @@ internal static class GameDlc
             var info = new FileInfo(path);
             if (!info.Exists || info.Length == 0 || info.Length > MaxManifestBytes) return;
             string text = File.ReadAllText(path);
-            if (Matches(text, SpecialEditionMarkers)) special = true;
-            if (Matches(text, BonusPackMarkers)) bonus = true;
+            bool specialHit = Matches(text, SpecialEditionMarkers) || AncestorsMatch(path, SpecialEditionMarkers);
+            bool bonusHit = Matches(text, BonusPackMarkers) || AncestorsMatch(path, BonusPackMarkers);
+            if (specialHit) special = true;
+            if (bonusHit) bonus = true;
+            if (specialHit == bonusHit) return;
+            string? display = ReadDisplayName(name, text);
+            if (display is null) return;
+            if (specialHit) specialName ??= display;
+            else bonusName ??= display;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    static string? ReadDisplayName(string fileName, string text)
+    {
+        Match match;
+        if (fileName.Equals("MicrosoftGame.config", StringComparison.OrdinalIgnoreCase))
+            match = DefaultDisplayName.Match(text);
+        else if (fileName.Equals("AppxManifest.xml", StringComparison.OrdinalIgnoreCase))
+        {
+            match = AppxDisplayName.Match(text);
+            if (!match.Success) match = VisualElementsDisplayName.Match(text);
+        }
+        else
+        {
+            match = DefaultDisplayName.Match(text);
+            if (!match.Success) match = AppxDisplayName.Match(text);
+        }
+        if (!match.Success) return null;
+        return CleanLabel(match.Groups[1].Value);
+    }
+
+    static string? CleanLabel(string raw)
+    {
+        string value = WebUtility.HtmlDecode(raw).Trim();
+        if (value.Length == 0 || value.Length > MaxLabelLength) return null;
+        if (value.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) return null;
+        foreach (char c in value)
+            if (char.IsControl(c)) return null;
+        return value;
+    }
+
+    static bool AncestorsMatch(string path, string[] markers)
+    {
+        string? directory = Path.GetDirectoryName(path);
+        for (int depth = 0; depth < MaxDepth && directory is not null; depth++)
+        {
+            if (Matches(Path.GetFileName(directory), markers)) return true;
+            directory = Path.GetDirectoryName(directory);
+        }
+        return false;
     }
 
     static bool IsManifest(string name) =>

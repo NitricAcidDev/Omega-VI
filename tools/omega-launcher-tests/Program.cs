@@ -691,25 +691,48 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
         var unknown = GameDlc.Find(game);
         Check(!unknown.Known && unknown.ShowSpecialEdition && unknown.ShowBonusPack,
             "DLC search falls back to DLC 1 and DLC 2 when the files do not name a pack");
+        Check(unknown.SpecialEditionLabel == "DLC 1" && unknown.BonusPackLabel == "DLC 2",
+            "Unreadable pack names keep the DLC 1 and DLC 2 fallback labels");
         Check(GameDlc.SpecialEditionLabel == "DLC 1" && GameDlc.BonusPackLabel == "DLC 2",
             "Fallback labels are DLC 1 and DLC 2");
 
+        File.WriteAllText(Path.Combine(game, "MicrosoftGame.config"),
+            "<Game><StoreId>9P3H4968GRSM</StoreId><ShellVisuals DefaultDisplayName=\"Base Game Title\"/></Game>");
+        var namedBase = GameDlc.Find(game);
+        Check(namedBase.SpecialEditionLabel == "DLC 1" && namedBase.BonusPackLabel == "DLC 2",
+            "The base game display name is not used as a DLC label");
+
         string special = Directory.CreateDirectory(Path.Combine(root, "RockstarGamesInc.SpecialEditionContent")).FullName;
-        File.WriteAllText(Path.Combine(special, "MicrosoftGame.config"), "<Game><StoreId>9PN4LLBR8RCH</StoreId></Game>");
+        File.WriteAllText(Path.Combine(special, "MicrosoftGame.config"),
+            "<Game><StoreId>9PN4LLBR8RCH</StoreId><ShellVisuals DefaultDisplayName=\"Special Edition Content\"/></Game>");
         var onlySpecial = GameDlc.Find(game);
         Check(onlySpecial.Known && onlySpecial.ShowSpecialEdition && !onlySpecial.ShowBonusPack,
-            "The first pack beside the game shows DLC 1 and hides DLC 2");
+            "The first pack beside the game shows its label and hides DLC 2");
+        Check(onlySpecial.SpecialEditionLabel == "Special Edition Content" && onlySpecial.BonusPackLabel == "DLC 2",
+            "The first pack label comes from MicrosoftGame.config DefaultDisplayName");
 
         string bonus = Directory.CreateDirectory(Path.Combine(game, "DayOneContent")).FullName;
-        File.WriteAllText(Path.Combine(bonus, "store.txt"), "9PLVSSH8849X Vintage Vice City Pack");
+        File.WriteAllText(Path.Combine(bonus, "AppxManifest.xml"),
+            "<Package><Identity Name=\"DayOneContent\"/><Properties><DisplayName>Vintage Vice City Pack</DisplayName></Properties></Package>");
         var both = GameDlc.Find(game);
         Check(both.Known && both.ShowSpecialEdition && both.ShowBonusPack,
-            "The second pack files show the DLC 2 label");
+            "The second pack files show the second pack label");
+        Check(both.SpecialEditionLabel == "Special Edition Content" && both.BonusPackLabel == "Vintage Vice City Pack",
+            "The second pack label comes from the package manifest DisplayName");
+
+        File.WriteAllText(Path.Combine(bonus, "AppxManifest.xml"),
+            "<Package><Identity Name=\"DayOneContent\"/><Properties><DisplayName>ms-resource:PackName</DisplayName></Properties></Package>");
+        File.WriteAllText(Path.Combine(bonus, "store.txt"), "9PLVSSH8849X Vintage Vice City Pack");
+        var resourceName = GameDlc.Find(game);
+        Check(resourceName.BonusPackLabel == "DLC 2",
+            "A localized ms-resource name falls back to DLC 2");
 
         Directory.Delete(special, true);
         var onlyBonus = GameDlc.Find(game);
         Check(onlyBonus.Known && !onlyBonus.ShowSpecialEdition && onlyBonus.ShowBonusPack,
-            "A missing first pack hides the DLC 1 label");
+            "A missing first pack hides the first pack label");
+        Check(onlyBonus.BonusPackLabel == "DLC 2",
+            "A pack with no readable display name falls back to DLC 2");
 
         var launch = GameDlc.ForLaunch(new Dictionary<string, string>
         {
@@ -728,6 +751,8 @@ Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content cl
             "Unknown DLC keeps the saved ownership switches");
         Check(GameDlc.Find(null).ShowSpecialEdition && GameDlc.Find(Path.Combine(root, "missing")).ShowBonusPack,
             "No game folder keeps the DLC 1 and DLC 2 fallback labels");
+        Check(GameDlc.Find(null).SpecialEditionLabel == "DLC 1" && GameDlc.Find(null).BonusPackLabel == "DLC 2",
+            "No game folder uses the DLC 1 and DLC 2 fallback labels");
     }
     finally { Directory.Delete(root, true); }
 }

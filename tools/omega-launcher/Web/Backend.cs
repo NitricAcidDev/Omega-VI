@@ -764,6 +764,8 @@ internal sealed partial class Backend
             gameDirectory,
             showSpecialEdition = dlc.ShowSpecialEdition,
             showBonusPack = dlc.ShowBonusPack,
+            specialEditionLabel = dlc.SpecialEditionLabel,
+            bonusPackLabel = dlc.BonusPackLabel,
             playerProfiles = new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
                 canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates },
             enabled = new
