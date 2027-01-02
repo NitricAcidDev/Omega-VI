@@ -12,7 +12,8 @@
 //!
 //! The compiler is dxc: the one `DXC` names, else on a Windows host the
 //! newest of the Windows Kits, else `dxc` on the path. Flags: `-O3` (dxc's
-//! default, stated), plus a separate -Od tiled-shadow variant for affected
+//! default, stated), `-enable-16bit-types` for replacements that use
+//! `float16_t`, plus a separate -Od tiled-shadow variant for affected
 //! Blackwell drivers. Validation is on and also writes the container's hash
 //! (native D3D12 refuses a container without one outside developer mode);
 //! `-Qstrip_reflect` drops the reflection part, which no runtime reads.
@@ -112,7 +113,7 @@ fn dxc() -> PathBuf {
 fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, opt: &str) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
     let run = Command::new(dxc)
-        .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", opt, "-Qstrip_reflect"])
+        .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", opt, "-Qstrip_reflect", "-enable-16bit-types"])
         .arg(from)
         .arg("-Fo")
         .arg(&part)

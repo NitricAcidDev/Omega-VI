@@ -16,7 +16,7 @@ Fetch and read `git log` for anything newer.
 | Nightly | One release, moved to the newest commit on Main; GitHub builds the runner from `runner/source`. |
 | Release notices | Publishing a Stable posts its notes to Fluxer (`fluxer-releases.yml`, secret `FLUXER_RELEASES_WEBHOOK`). |
 | AMD | Experimental, never tested on an AMD card. NVIDIA-only options are still shown there. |
-| Runner | One runner, Omega Runner NG, source in `runner/source` (Vodka 0.9.1, `b97d1a94`). `patchSets` is empty. `shaderCacheRevision` is 4. Install `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. |
+| Runner | One runner, Omega Runner NG, source in `runner/source` (Vodka 0.9.1, `b97d1a94`). `patchSets` is empty. `shaderCacheRevision` is 5. Install `%LOCALAPPDATA%\Omega\Omega-RunnerNG`. |
 
 Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 
