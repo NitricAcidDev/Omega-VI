@@ -146,8 +146,8 @@ counts: the published build of the same version stays a choice, and a release
 without its files never starts a source build. Each release is tried once a
 day (`auto-update-try.txt`), so a failed or stopped update cannot repeat at
 every start. A failure leaves the old launcher and runner selected. The
-switch is stored in `auto-updates.json` beside the channel. The Legacy
-launcher, screenshot runs and dry runs never update by themselves.
+switch is stored in `auto-updates.json` beside the channel. Screenshot runs
+and dry runs never update by themselves.
 `OMEGA_AUTO_UPDATE=0` turns it off for a script, and `1` allows it in a
 screenshot run.
 
@@ -421,8 +421,8 @@ default switches. Explicit quality values take precedence over those defaults.
 Moving the controls preserves their saved keys and choices.
 
 Ray-traced reflection tuning and Longer reflection history are off by default
-since 22 December 2026, in the launcher and in the runner (patch 208). Omega
-Quality (Experimental) still turns both on. The launcher now saves each choice
+since 22 December 2026, in the launcher and in the runner. Omega Quality
+(Experimental) was removed in 3.0.1. The launcher now saves each choice
 as `0` or `1`. An empty saved value comes from an older launcher, where it
 meant on, and `Web/ReflectionTuning.cs` keeps it on. This also covers saved
 custom presets.
@@ -450,8 +450,7 @@ was rebuilt or gameplay-verified for this release.
 The owner says input still behaves the same in game. Avoid treating the UI
 switch or a successful compile as a controls fix. See `docs/current-issues.md`
 for the live verification requests. The launcher-side binding handoff changed
-in `Web/Backend.RevivedMp.cs`; the unresolved key routing is in the runner's
-numeric patch stack and must be diagnosed there.
+in `Web/Backend.RevivedMp.cs`; key routing is diagnosed in `runner/source`.
 
 For FPS work, the launcher has no new measurements in
 v658; use `docs/performance.md` and `AGENTS.md`'s Series X target and benchmark
@@ -464,11 +463,11 @@ State on 5 December 2026 (after the launcher rebrand). This is written for a
 session picking up the launcher with no other context. The runner side is in
 [runner.md](runner.md).
 
-## Runner NG preview, 12 December
+## Runner NG preview, 12 December (history)
 
-The optional preview lives in `Web/Backend.Runner.cs`. See
-[the runner](runner.md) for build and storage. Keep the
-preview and regular graphics files separate. The standard launcher's
+The optional preview lived in `Web/Backend.Runner.cs`. See
+[the runner](runner.md) for build and storage. The notes below are the
+12 December preview layout, not the current single-runner launcher. The standard launcher's
 Home button opens a separate copy called the former preview launcher copy.
 The filename determines runner selection, updates, and the launcher
 settings directory. The preview has independent controller, prompt,
@@ -519,8 +518,8 @@ and console. An unseen title default is labeled “read in game.”
 ## What the launcher is
 
 `tools/omega-launcher` is a .NET 10 WinForms exe, `Omega Launcher.exe`. It
-starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
-(built on Darner, GPL-3.0); there is no runner choice. It has two front ends:
+starts Omega's only runner, from a slot in `%LOCALAPPDATA%\Omega\Omega-RunnerNG`
+(built from Vodka, GPL-3.0); there is no runner choice. It has two front ends:
 
 - **The web launcher (default):** a WebView2 page in a WinForms window. Its
   files, `ui/index.html`, `app.css`, `app.js` and `catalog.js`, are embedded
@@ -551,21 +550,24 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
 
 ## Where things are stored
 
-- `%LOCALAPPDATA%\Omega\launcher\settings.json`: the `Settings` record
+- `%LOCALAPPDATA%\Omega\launcher-ng\settings.json` (profile 1): the `Settings` record
   (game folder, DLSS, frame generation, frame limit, cache and Streamline
   folders, ShowPowerShell and so on). Fields of older launchers (`Nvidia`,
   `DarnerRunner`, `LowMemory`, `UnifiedTuning` and the like) are ignored on
   read. Logs go in the same folder:
   `game-stdout.log`, `game-stderr.log`, `shader-stdout.log`,
   `shader-stderr.log`, `warmup-runs.json`, `updated.txt` and `dry-run.txt`.
-- `%LOCALAPPDATA%\Omega\darner\darner-settings.txt` (the runner's home
-  keeps its upstream name): the runner's settings, shared with its F1 menu.
-  The page calls a line `OMEGA_X` and the file holds it as `DARNER_X`;
-  `DirectRunnerKey` keys (`DARNER_MENU_RT`, `DARNER_MNK`,
+- `%LOCALAPPDATA%\Omega\settings.ini` (profile 1): the runner's graphics
+  settings, shared with F1. Other profiles keep their own copy under
+  `profiles\<n>`.
+- `%LOCALAPPDATA%\Omega\launcher-ng\runner-preferences.txt`: launcher keys
+  shared with F1. The page calls a line `OMEGA_X` and the file holds it as
+  `DARNER_X`; `DirectRunnerKey` keys (`DARNER_MENU_RT`, `DARNER_MNK`,
   `DARNER_MOUSE_SENS`, `DARNER_MOUSE_INVERT_Y`) keep their file names on
   the page. The launcher keeps comments and line order and reads F1's
   changes back, so both stay in step. `F1_` rows live in folders.txt and
-  `BIND_` rows in bindings.ini (`Backend.F1.cs`).
+  `BIND_` rows in bindings.ini (`Backend.F1.cs`). The runner's home for logs
+  is still `%LOCALAPPDATA%\Omega\darner`.
 
 ## Pages (web launcher)
 
@@ -607,9 +609,8 @@ starts Omega's only runner, `%LOCALAPPDATA%\Omega\runner\omega.exe`
 - **System:** an Updates card at the top (Check for updates, Repair, Force
   update, Update now/Rebuild), then the PC checks with one-click fixes.
 - **About:** the same Updates card, both icons (launcher and runner), and
-  credits, including that Omega's runner is built on Darner (GPL-3.0) and
-  that Omega VI began as a fork of fxceless's victory-fork. Leila and
-  Whiplash supplied ideas only; no code from either.
+  credits. The README holds the full list: the runner is built from Vodka
+  (GPL-3.0); the earlier Darner-based runner is history.
 
 The version number (top right) is a button. It opens System and
 checks for updates, and it shows a dot when an update is waiting.
@@ -691,7 +692,7 @@ For launcher tests use separate state and runner settings folders:
 
 - Environment variables:
   - `OMEGA_LAUNCHER_STATE` (folder for settings.json and logs)
-  - `OMEGA_LAUNCHER_DARNER_FILE` (stands in for darner-settings.txt)
+  - `OMEGA_LAUNCHER_DARNER_FILE` (stands in for the profile's settings folder)
   - `OMEGA_LAUNCHER_DRY_RUN=1` (writes the prepared command to
     dry-run.txt instead of launching)
 - Arguments: `--screenshot <folder> home,settings,warmup,system,about
@@ -738,4 +739,4 @@ See [the storage and lock rules](../AGENTS.md) before building or testing.
 - Run the first-launch shader preparation automatically for each runner
   version (AGENTS.md, Foxhound checklist), with a Getting ready dialog
   that reuses the Warm-up page.
-- Player profiles (deferred in AGENTS.md).
+- Player profiles shipped: Home has four slots (`PlayerProfiles.Count`).

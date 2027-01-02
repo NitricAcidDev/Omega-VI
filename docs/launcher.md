@@ -3,9 +3,9 @@
 ## Omega VI Launcher
 
 The launcher is a .NET window whose page is drawn by Windows' WebView2 runtime (built into
-Windows 11; Windows 10 gets it with Edge). If WebView2 is missing or does not start, the classic
-window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says why);
-`"Omega Launcher.exe" --classic` and **About → Open the classic launcher** open it on purpose.
+Windows 11; Windows 10 gets it with Edge). If WebView2 is missing or does not start, a small
+window asks you to install it and try again (`web-startup.log` in the launcher's folder,
+`%LOCALAPPDATA%\Omega\launcher-ng` for profile 1, says why). The old classic window is gone.
 
 - **FPS at the top** (Off, Compact or Card, in the launcher and F1): Compact is a small
   see-through line with FPS, plus the frame generation rate while it runs; Card, the default, adds
@@ -53,10 +53,10 @@ window opens instead (`web-startup.log` in `%LOCALAPPDATA%\Omega\launcher` says 
   warm-up results and the launcher, game and installed mod logs, with names, addresses and secrets
   removed where recognized. Nothing is uploaded; look through it before you share it.
   **Folders** open the logs, data, cache, settings and game folders.
-- **About** shows the version and commit, and opens the classic launcher.
+- **About** shows the version and commit.
 
-Settings are saved as you change them in `%LOCALAPPDATA%\Omega\launcher\settings.json` and the
-runner's settings file; launcher edits apply on the next launch.
+Settings are saved as you change them in `%LOCALAPPDATA%\Omega\launcher-ng\settings.json`
+(profile 1) and the runner's `settings.ini` at the profile root; launcher edits apply on the next launch.
 
 ### Updates and repair
 
@@ -111,8 +111,8 @@ one file after the first start (`OMEGA_SHADER_PACK=0` turns it off).
 
 ### Settings worth knowing
 
-- **Ray Reconstruction** and **Neural rendering** are toggles in F1 (Ray Reconstruction is off by
-  default; neural rendering needs your own NVIDIA-signed `nvngx_dlssnr.dll`).
+- **Ray Reconstruction** and **Neural rendering** are toggles in F1 (the runner turns Ray
+  Reconstruction on by default; neural rendering needs your own NVIDIA-signed `nvngx_dlssnr.dll`).
 - **Discord Rich Presence** can be switched off in the launcher or with `OMEGA_DISCORD=0`.
 
 ### Anti-cheat warning
