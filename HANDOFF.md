@@ -31,7 +31,8 @@ Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 
 The owner clarified that the removed Owned content section was removed because it did not
 work, and requested the upstream implementation. The launcher lets players declare the
-editions they own; this does not verify purchases.
+editions they own; this does not verify purchases. The Game tab shows DLC 1 and
+DLC 2 from the DLC files it finds, and uses those names as the fallback.
 
 ## 2 and 3. Rules, locks and coordination
 

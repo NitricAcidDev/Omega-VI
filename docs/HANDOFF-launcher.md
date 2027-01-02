@@ -18,8 +18,12 @@ before attributing any gameplay FPS impact.
 ## Game settings
 
 Owned content follows the upstream launcher: the two opt-in switches pass their
-specific store IDs to the runner. Players should enable them only for content
-they own; the launcher does not verify purchases. Gameplay verification remains open.
+specific store IDs to the runner. The launcher searches the game folder for
+those packs and shows **DLC 1** and **DLC 2**. A pack the files
+do not carry is hidden. If the search cannot tell which pack is present, both
+of those labels stay as the fallback. Players should enable them only for
+content they own; the launcher does not verify purchases. Gameplay verification
+remains open.
 
 **Settings → Game** uses the active profile. The language dropdown forwards
 the selected game locale through the runner’s launch environment. System

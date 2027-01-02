@@ -619,6 +619,20 @@ internal sealed partial class Backend
 
     // ---- Game folder ----
 
+    private string? dlcScanDirectory;
+    private GameDlc.Scan dlcScan;
+    private bool dlcScanReady;
+
+    private GameDlc.Scan DlcScan()
+    {
+        string? directory = GameDirectory();
+        if (dlcScanReady && dlcScanDirectory == directory) return dlcScan;
+        dlcScanDirectory = directory;
+        dlcScan = GameDlc.Find(directory);
+        dlcScanReady = true;
+        return dlcScan;
+    }
+
     private string? GamePath()
     {
         string value = settings.Folder?.Trim() ?? "";
@@ -722,6 +736,7 @@ internal sealed partial class Backend
     {
         string? game = GamePath();
         string? gameDirectory = game is null ? null : Path.GetDirectoryName(game);
+        var dlc = DlcScan();
         string? previewRunner = PreviewRunnerExe();
         bool hasPreview = previewRunner is not null;
         bool ready = hasPreview && game is not null;
@@ -747,6 +762,8 @@ internal sealed partial class Backend
             nvidia = VideoCard().Nvidia,
             gameValid = game is not null,
             gameDirectory,
+            showSpecialEdition = dlc.ShowSpecialEdition,
+            showBonusPack = dlc.ShowBonusPack,
             playerProfiles = new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
                 canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates },
             enabled = new

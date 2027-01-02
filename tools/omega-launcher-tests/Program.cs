@@ -682,6 +682,55 @@ RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_OW
 Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content forwards only the selected pack");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
 Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
+{
+    string root = Directory.CreateTempSubdirectory("omega-dlc-").FullName;
+    try
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        File.WriteAllText(Path.Combine(game, "MicrosoftGame.config"), "<Game><StoreId>9P3H4968GRSM</StoreId></Game>");
+        var unknown = GameDlc.Find(game);
+        Check(!unknown.Known && unknown.ShowSpecialEdition && unknown.ShowBonusPack,
+            "DLC search falls back to DLC 1 and DLC 2 when the files do not name a pack");
+        Check(GameDlc.SpecialEditionLabel == "DLC 1" && GameDlc.BonusPackLabel == "DLC 2",
+            "Fallback labels are DLC 1 and DLC 2");
+
+        string special = Directory.CreateDirectory(Path.Combine(root, "RockstarGamesInc.SpecialEditionContent")).FullName;
+        File.WriteAllText(Path.Combine(special, "MicrosoftGame.config"), "<Game><StoreId>9PN4LLBR8RCH</StoreId></Game>");
+        var onlySpecial = GameDlc.Find(game);
+        Check(onlySpecial.Known && onlySpecial.ShowSpecialEdition && !onlySpecial.ShowBonusPack,
+            "The first pack beside the game shows DLC 1 and hides DLC 2");
+
+        string bonus = Directory.CreateDirectory(Path.Combine(game, "DayOneContent")).FullName;
+        File.WriteAllText(Path.Combine(bonus, "store.txt"), "9PLVSSH8849X Vintage Vice City Pack");
+        var both = GameDlc.Find(game);
+        Check(both.Known && both.ShowSpecialEdition && both.ShowBonusPack,
+            "The second pack files show the DLC 2 label");
+
+        Directory.Delete(special, true);
+        var onlyBonus = GameDlc.Find(game);
+        Check(onlyBonus.Known && !onlyBonus.ShowSpecialEdition && onlyBonus.ShowBonusPack,
+            "A missing first pack hides the DLC 1 label");
+
+        var launch = GameDlc.ForLaunch(new Dictionary<string, string>
+        {
+            ["OMEGA_OWN_ULTIMATE_EDITION"] = "1",
+            ["OMEGA_OWN_VICE_CITY_PACK"] = "1",
+        }, onlyBonus);
+        RunnerEnvironment.Apply(runnerStart, launch);
+        Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X",
+            "Launch forwards only the pack the game files still carry");
+        RunnerEnvironment.Apply(runnerStart, GameDlc.ForLaunch(new Dictionary<string, string>
+        {
+            ["OMEGA_OWN_ULTIMATE_EDITION"] = "1",
+            ["OMEGA_OWN_VICE_CITY_PACK"] = "1",
+        }, unknown));
+        Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X",
+            "Unknown DLC keeps the saved ownership switches");
+        Check(GameDlc.Find(null).ShowSpecialEdition && GameDlc.Find(Path.Combine(root, "missing")).ShowBonusPack,
+            "No game folder keeps the DLC 1 and DLC 2 fallback labels");
+    }
+    finally { Directory.Delete(root, true); }
+}
 
 // The graphics test scenes (TestScenes.cs).
 {

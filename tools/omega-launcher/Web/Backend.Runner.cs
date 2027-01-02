@@ -159,7 +159,7 @@ internal sealed partial class Backend
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
         if (!testing) InitializeDefaultSettings();
-        RunnerEnvironment.Apply(start, fileValues);
+        RunnerEnvironment.Apply(start, GameDlc.ForLaunch(fileValues, DlcScan()));
         // The owner's own builds measure their switches while the game is played, unless turned off.
         if (Launcher.IsDeveloper && !fileValues.ContainsKey("OMEGA_ENV_OMEGA_PLAY_TEST"))
             start.Environment.TryAdd("OMEGA_PLAY_TEST", "1");
