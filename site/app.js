@@ -78,7 +78,28 @@ const commits = [];
 let nextPage = API + '/commits?sha=Main&per_page=50';
 let filter = 'all';
 
-const BOTS = [[/^claude\b/i, 'Claude', 81847], [/^codex\b/i, 'Codex', 267193182]];
+const OWNER = { match: /^(nitric\s*acid|nitricaciddev)$/i, login: 'NitricAcidDev', id: 73795881 };
+const BOTS = [
+  [/^claude\b/i, 'Claude', 81847],
+  [/^codex\b/i, 'Codex', 267193182],
+  [/^cursor(\s*agent|agent)?$/i, 'Cursor Agent', 199161495],
+];
+
+function displayName(name) {
+  const trimmed = String(name || '').trim();
+  if (OWNER.match.test(trimmed)) return OWNER.login;
+  return BOTS.find(([match]) => match.test(trimmed))?.[1] || trimmed;
+}
+function personAvatar(name, fallback) {
+  if (OWNER.match.test(name) || name === OWNER.login) return `https://avatars.githubusercontent.com/u/${OWNER.id}?s=40`;
+  const bot = BOTS.find((entry) => entry[1] === name || entry[0].test(name));
+  if (bot) return `https://avatars.githubusercontent.com/u/${bot[2]}?s=40`;
+  return fallback || '';
+}
+function peopleOf(author, coauthors) {
+  const people = [...new Set([author, ...coauthors].map(displayName).filter(Boolean))];
+  return people.includes(OWNER.login) ? [OWNER.login, ...people.filter((name) => name !== OWNER.login)] : people;
+}
 
 function parse(raw) {
   const [subject, ...rest] = raw.commit.message.split('\n');
@@ -86,22 +107,25 @@ function parse(raw) {
     .join('\n').replace(/\s*<[^<>\s]+@[^<>\s]+>/g, '').replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '').trim();
   // Co-author names only; addresses are never shown. Assistants go by their GitHub profile.
   const coauthors = [...new Set(Array.from(raw.commit.message.matchAll(/^co-authored-by:\s*([^<\r\n]+)/gim),
-    (m) => BOTS.find(([match]) => match.test(m[1]))?.[1] || m[1].trim()))];
+    (m) => displayName(m[1])))];
   const tagged = /^(feat|fix|perf|docs|test|build|chore)(?:\(([^)]+)\))?!?:\s*(.+)$/.exec(subject);
   const launcher = /^launcher:\s*(.+)$/i.exec(subject);
+  const author = displayName(raw.author ? raw.author.login : raw.commit.author.name);
+  const people = peopleOf(author, coauthors);
   const c = {
     type: tagged ? tagged[1] : '',
     scope: tagged ? tagged[2] || '' : launcher ? 'launcher' : '',
     title: tagged ? tagged[3] : launcher ? launcher[1] : subject,
     body,
     coauthors,
+    people,
     sha: raw.sha,
     url: raw.html_url,
     date: raw.commit.author.date,
-    author: raw.author ? raw.author.login : raw.commit.author.name,
+    author,
     avatar: raw.author ? raw.author.avatar_url : '',
   };
-  c.text = `${subject}\n${body}\n${coauthors.join('\n')}\n${c.sha}`.toLowerCase();
+  c.text = `${subject}\n${body}\n${people.join('\n')}\n${c.sha}`.toLowerCase();
   return c;
 }
 
@@ -142,11 +166,10 @@ function entry(c) {
   }
   const face = (src) => src.startsWith('https://avatars.githubusercontent.com/') &&
     el('img', { src, alt: '', width: 20, height: 20, loading: 'lazy' });
-  // Same order as the names: the author, then the co-authors as their trailers list them.
-  const bots = c.coauthors.map((name) => BOTS.find((bot) => bot[1] === name)).filter(Boolean);
+  // Owner first, then the other names. Faces follow the same order.
   item.append(el('div', { className: 'who' },
-    el('span', { className: 'faces' }, face(c.avatar), ...bots.map(([, , id]) => face(`https://avatars.githubusercontent.com/u/${id}?s=40`))),
-    el('span', { textContent: [c.author, ...c.coauthors].join(' and ') }),
+    el('span', { className: 'faces' }, ...c.people.map((name) => face(personAvatar(name, name === c.author ? c.avatar : '')))),
+    el('span', { textContent: c.people.join(' and ') }),
     el('time', { dateTime: c.date, title: day(c.date), textContent: '· ' + ago(c.date) })));
   return item;
 }

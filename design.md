@@ -47,3 +47,5 @@ Subjects are written `type(scope): summary`. The site turns them into tags.
 
 Scopes: `gpu`, `shader`, `rt`, `memory`, `audio`, `input`, `runner`, `launcher`, `site`, or another
 short area name. Older commits without a type show no tag.
+
+Commit cards list NitricAcidDev first, then any agent. Faces follow that same order.
