@@ -69,7 +69,9 @@ internal sealed partial class Backend
             canChange = LaunchIdle && !RunnerIsRunning(),
             spotsOn = BenchSpotsInstalled,
             canStart = installed && !incompatible && LaunchIdle && GamePath() is not null && PreviewRunnerExe() is not null,
-            text = benchmarkMessage ?? (incompatible ? $"Update VIrage before starting. The presets require VIrage 1.x from {VirageRun.MinimumVersion} onwards." : ""),
+            text = benchmarkMessage ?? (incompatible ? $"Update VIrage before starting. The presets require VIrage 1.x from {VirageRun.MinimumVersion} onwards." : !installed ? ""
+                : PreviewRunnerExe() is null ? "Install the runner in Setup before running a benchmark."
+                : GamePath() is null ? "Choose your game folder in Setup before running a benchmark." : ""),
             runs = benchmarkHistory ??= ReadBenchmarks(),
         };
     }

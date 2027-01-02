@@ -664,7 +664,7 @@ internal sealed partial class Backend
         Set("Folder", dialog.SelectedPath);
         _ = RunChecksAsync();
         return new { changed = true, valid = GamePath() is not null,
-            message = GamePath() is null ? $"{GameExe} is not in that folder." : "Game folder set." };
+            message = GamePath() is null ? $"{GameExe} is not in that folder. Choose the folder that contains it." : "Game folder set." };
     }
 
     private object? SwitchPlayerProfile(int id)
@@ -728,7 +728,7 @@ internal sealed partial class Backend
         string status = launchPending && statusNote is not null ? statusNote
             : installingRunner ? runnerInstallText ?? "Installing runner…"
             : !hasPreview ? "Install the runner in Setup & Updates."
-            : game is null ? "Select the folder with the game executable."
+            : game is null ? $"Choose your game folder, the one with {GameExe}, on Home or in Setup."
             : statusNote ?? "Ready. Press F1 in game for settings.";
         int required = checks.Count(c => c.Level == Level.Required);
         int warnings = checks.Count(c => c.Level == Level.Warning);
@@ -1245,7 +1245,7 @@ internal sealed partial class Backend
         };
         if (what is "logs" or "customMods" or "vise" && path is not null) Directory.CreateDirectory(path);
         if (path is null || !Directory.Exists(path))
-            return new { toast = "That folder does not exist yet." };
+            return new { toast = "That folder does not exist yet. It appears once there is something to put in it." };
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         return null;
     }

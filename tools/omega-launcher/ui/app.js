@@ -1560,6 +1560,7 @@ function renderWarmup(w, sh) {
   }
   $("#warmRuns").replaceChildren(...rows);
   $("#warmNoRuns").hidden = rows.length > 0;
+  $("#warmRuns").closest("table").hidden = !rows.length;
 }
 
 // ---- Benchmark (Web/Backend.Benchmark.cs) ----
@@ -2290,7 +2291,9 @@ function renderState() {
   btn.textContent = sh.running ? "Cancel" : "Start warm-up";
   btn.disabled = !sh.canStart;
   btn.classList.toggle("busy", !!sh.running);
-  $("#shaderText").textContent = sh.text || "Translates and builds every shader for the current settings.";
+  $("#shaderText").textContent = sh.text || (!s.previewAvailable ? "Install the runner in Setup before warming up shaders."
+    : !s.gameValid ? "Choose your game folder in Setup before warming up shaders."
+    : "Translates and builds every shader for the current settings.");
   $("#shaderCounts").textContent = sh.counts || "";
   renderWarmup(s.warmup || {}, sh);
   $("#shaderCacheNotice").hidden = !s.shaderCacheNotice;
