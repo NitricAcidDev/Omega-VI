@@ -678,14 +678,29 @@ Check(!runnerStart.Environment.ContainsKey("LARP_GAME_LANGUAGE") && runnerStart.
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
     ["OMEGA_OWN_DLC_1"] = "1", ["OMEGA_OWN_DLC_2"] = "1" });
 Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X", "Owned content forwards both store IDs");
-RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> { ["OMEGA_OWN_DLC_2"] = "1" });
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
+    ["OMEGA_OWN_DLC_1"] = "", ["OMEGA_OWN_DLC_2"] = "1" });
 Check(runnerStart.Environment["LARP_OWNED"] == "9PLVSSH8849X", "Owned content forwards only the selected pack");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
     ["OMEGA_OWN_ULTIMATE_EDITION"] = "1", ["OMEGA_OWN_VICE_CITY_PACK"] = "1" });
 Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X",
     "Saved own DLC 1 and own DLC 2 still read the old keys");
 RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string>());
-Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"), "Unselected content clears inherited ownership");
+Check(runnerStart.Environment["LARP_OWNED"] == "9PN4LLBR8RCH,9PLVSSH8849X",
+    "A new install turns DLC 1 and DLC 2 on");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
+    ["OMEGA_OWN_DLC_1"] = "", ["OMEGA_OWN_DLC_2"] = "" });
+Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"),
+    "A saved off value keeps DLC 1 and DLC 2 off");
+RunnerEnvironment.Apply(runnerStart, new Dictionary<string, string> {
+    ["OMEGA_OWN_ULTIMATE_EDITION"] = "", ["OMEGA_OWN_VICE_CITY_PACK"] = "" });
+Check(!runnerStart.Environment.ContainsKey("LARP_OWNED"),
+    "A saved off value on an older key stays off");
+Check(GameDlc.OwnsDlc1(new Dictionary<string, string>()) && GameDlc.OwnsDlc2(new Dictionary<string, string>()),
+    "Unset owned-content switches are on");
+Check(!GameDlc.OwnsDlc1(new Dictionary<string, string> { ["OMEGA_OWN_DLC_1"] = "" }) &&
+    !GameDlc.OwnsDlc2(new Dictionary<string, string> { ["OMEGA_OWN_DLC_2"] = "0" }),
+    "A saved off owned-content switch stays off");
 {
     string root = Directory.CreateTempSubdirectory("omega-dlc-").FullName;
     string? previousState = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE");

@@ -17,8 +17,8 @@ before attributing any gameplay FPS impact.
 
 ## Game settings
 
-Owned content follows the upstream launcher: the two opt-in switches pass their
-specific store IDs to the runner. The launcher searches the selected game folder, including packs beside or
+Owned content follows the upstream launcher: the two switches pass their
+specific store IDs to the runner. A new install turns both on. The launcher searches the selected game folder, including packs beside or
 under it, and shows each pack's display name from `MicrosoftGame.config`
 (`ShellVisuals DefaultDisplayName`) or the package manifest (`DisplayName`).
 If those files have no name, it reads `dlc-names.txt` in the selected folder
@@ -26,10 +26,11 @@ or in the launcher state folder (`DLC 1=` and `DLC 2=` lines). Pack display
 names are not stored in the launcher.
 The saved switches are `OWN_DLC_1` and `OWN_DLC_2`; an older
 `OWN_ULTIMATE_EDITION` or `OWN_VICE_CITY_PACK` value is still read.
+A new install turns both switches on. A saved off value stays off.
 A pack the files do not carry is hidden. If the name cannot be read, that
 switch falls back to **DLC 1** or **DLC 2**. If the search cannot tell which
-pack is present, both of those fallback labels stay. Players should enable
-them only for content they own; the launcher does not verify purchases.
+pack is present, both of those fallback labels stay. The launcher does not
+verify purchases.
 Gameplay verification remains open.
 
 **Settings → Game** uses the active profile. The language dropdown forwards

@@ -190,8 +190,11 @@ internal static class GameDlc
 
     static bool OwnedOn(IReadOnlyDictionary<string, string> values, string current, string legacy)
     {
+        // A new install has no saved line, and both packs start on. A saved off
+        // value, including an older key, stays off.
         if (values.TryGetValue(current, out string? value)) return value == "1";
-        return values.TryGetValue(legacy, out value) && value == "1";
+        if (values.TryGetValue(legacy, out value)) return value == "1";
+        return true;
     }
 
     static void ScanBeside(string gameDirectory, string parent, ref bool special, ref bool bonus,
