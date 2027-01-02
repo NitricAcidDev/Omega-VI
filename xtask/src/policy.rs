@@ -31,6 +31,7 @@ const ALLOWED_NAMES: &[&str] = &[
     ".omega-root",
     ".portwatch",
     "pre-commit",
+    "commit-msg",
     "LICENSE",
     "LICENSE-MIT",
     "LICENSE-APACHE",

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Commits made from a Codex shell name Codex as co-author (AGENTS.md).
+[ -n "$CODEX_THREAD_ID$CODEX_SANDBOX" ] || exit 0
+exec git interpret-trailers --in-place --if-exists addIfDifferent \
+  --trailer 'Co-authored-by: Codex <codex@users.noreply.github.com>' "$1"
