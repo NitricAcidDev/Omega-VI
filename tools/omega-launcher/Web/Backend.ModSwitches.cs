@@ -42,6 +42,9 @@ internal sealed partial class Backend
 
     private string? GameDirectory() => GamePath() is { } game ? Path.GetDirectoryName(game) : null;
 
+    private string? ThisTitleDirectory() =>
+        GamePath() is { } game && GameFolder.IsThisTitle(game, GameExe) ? Path.GetDirectoryName(game) : null;
+
     /// One-time migration of the shared Kerosene hotkeys. Omega owns F5 for
     /// first person; Kerosene uses F4 for its menu, Page Up for noclip (its auto key F11 is the
     /// runner's fullscreen) and has no first-person key.
@@ -100,7 +103,7 @@ internal sealed partial class Backend
     private void ApplyModSwitches(bool soloSandbox)
     {
         ApplyKeroseneKeyDefaults();
-        foreach (var (path, on) in ModFiles(settings, GameDirectory(), soloSandbox).ToList())
+        foreach (var (path, on) in ModFiles(settings, ThisTitleDirectory(), soloSandbox).ToList())
             SetModFile(path, on);
         if (BenchSpotsInstalled)
             BenchSpots.Sync(KeroseneMods, BenchSpotSource(), KeroseneInstalled, File.Exists(Path.Combine(KeroseneMods, "Kerosene.asi")));
@@ -110,7 +113,7 @@ internal sealed partial class Backend
     /// Every mod file under its own name, for an installer.
     private void RestoreModFiles()
     {
-        foreach (var (path, _) in ModFiles(settings, GameDirectory()).ToList())
+        foreach (var (path, _) in ModFiles(settings, ThisTitleDirectory()).ToList())
             SetModFile(path, on: true);
     }
 

@@ -690,7 +690,7 @@ fn settings_path(cfg: &larp_core::Config, paths: &[PathBuf]) -> PathBuf {
     let mut title = dir
         .map(|dir| {
             crate::run::load_title(dir, || {
-                let exe = std::fs::File::open(dir.join("game_scarlett_master.exe")).ok()?;
+                let exe = std::fs::File::open(larp_game::manifest::warmup_executable(dir)?).ok()?;
                 let hash = blake3::Hasher::new().update_reader(exe).ok()?.finalize();
                 larp_game::identify(&hash.to_hex())
             })

@@ -5,6 +5,10 @@ and are part of it are out of date on that point only; whether each fix works is
 `shaderCacheRevision` is 4 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
 regenerated.
 
+## Other GDK titles (2 January)
+
+The launcher still takes this title's folder with `game_scarlett_master.exe` first. Another GDK folder is accepted when `MicrosoftGame.config` names an executable that exists. That fallback loads and translates generically: this title's hooks, replacements, native keys, ultrawide, mods, Sandbox and bench stay off. An unknown build of this title keeps the current unknown-build path. Not compiled on this Linux check, not played, and no second GDK title is in this environment.
+
 ## AMD title shaders (2 January)
 
 On an AMD card the NVIDIA-shaped replacements for sun shadows, particle lighting and the ray-tile sort stay unused, so the title's translation runs. `LARP_AMD_REPLACE_EXCLUDE=0` keeps the replacements. NVIDIA is unchanged. Not compiled on this Linux check, and not played. Next: a Windows runner build, then an AMD play log that the three programs are translated, and that `LARP_AMD_REPLACE_EXCLUDE=0` still replaces them.

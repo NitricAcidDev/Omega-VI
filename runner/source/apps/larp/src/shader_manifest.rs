@@ -266,9 +266,22 @@ fn manifest_inputs(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut inputs = Vec::new();
     for path in paths {
         if path.is_dir() {
-            let containers = [path.join("game_scarlett_master.exe"), path.join("shaders.rpf")];
+            let exe = path.join("game_scarlett_master.exe");
+            let containers = [exe.clone(), path.join("shaders.rpf")];
             if containers.iter().all(|p| p.is_file()) {
                 inputs.extend(containers);
+                continue;
+            }
+            // Another GDK folder: inventory the executable MicrosoftGame.config names.
+            if !exe.is_file()
+                && let Some(fallback) = larp_game::manifest::fallback_executable(&path)
+            {
+                let archive = path.join("shaders.rpf");
+                if archive.is_file() {
+                    inputs.extend([fallback, archive]);
+                } else {
+                    inputs.push(fallback);
+                }
                 continue;
             }
         }
@@ -604,6 +617,38 @@ mod tests {
             .unwrap();
         fs::create_dir(dir.join("XboxGDK")).unwrap();
         fs::write(dir.join("XboxGDK/foo.zip"), []).unwrap();
+        assert_eq!(manifest_inputs(vec![dir.clone()]), [exe, archive]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gdk_fallback_root_selects_the_config_executable() {
+        let dir = unique_directory(&std::env::temp_dir()).unwrap();
+        let archive = dir.join("shaders.rpf");
+        let exe = dir.join("OtherGame.exe");
+        fs::write(&archive, []).unwrap();
+        fs::write(&exe, []).unwrap();
+        fs::write(
+            dir.join("MicrosoftGame.config"),
+            r#"<Game><TitleId>00AB4321</TitleId><ExecutableList><Executable Name="OtherGame.exe"/></ExecutableList></Game>"#,
+        )
+        .unwrap();
+        assert_eq!(manifest_inputs(vec![dir.clone()]), [exe, archive]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unknown_build_of_this_title_keeps_its_executable() {
+        let dir = unique_directory(&std::env::temp_dir()).unwrap();
+        let archive = dir.join("shaders.rpf");
+        let exe = dir.join("game_scarlett_master.exe");
+        fs::write(&archive, []).unwrap();
+        fs::write(&exe, []).unwrap();
+        fs::write(
+            dir.join("MicrosoftGame.config"),
+            r#"<Game><TitleId>7952987A</TitleId><ExecutableList><Executable Name="game_scarlett_master.exe"/></ExecutableList></Game>"#,
+        )
+        .unwrap();
         assert_eq!(manifest_inputs(vec![dir.clone()]), [exe, archive]);
         fs::remove_dir_all(dir).unwrap();
     }
