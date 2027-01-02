@@ -248,7 +248,8 @@ unsafe impl Sync for Pass {}
 
 static PASS: Mutex<Option<Pass>> = Mutex::new(None);
 static GUIDES: Mutex<Option<Guides>> = Mutex::new(None);
-static CONTEXT: Mutex<Option<(ffx::Context, [u32; 2])>> = Mutex::new(None);
+/// The runtime context pointer, stored as an address so the mutex is `Sync`.
+static CONTEXT: Mutex<Option<(usize, [u32; 2])>> = Mutex::new(None);
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static LAST_POS: Mutex<Option<[f32; 3]>> = Mutex::new(None);
 
@@ -369,9 +370,10 @@ fn ensure_context(render: [u32; 2]) -> Result<(), String> {
     if held.as_ref().is_some_and(|(_, size)| *size == render) {
         return Ok(());
     }
-    if let Some((mut context, _)) = held.take()
+    if let Some((address, _)) = held.take()
         && let Some(api) = ffx::api()
     {
+        let mut context = address as ffx::Context;
         unsafe { (api.destroy)(&mut context, std::ptr::null()) };
     }
     let api = ffx::api().ok_or("no FidelityFX runtime")?;
@@ -394,7 +396,7 @@ fn ensure_context(render: [u32; 2]) -> Result<(), String> {
         runs = ffx::provider(&mut context).as_deref().unwrap_or("?"),
         "Ray Regeneration: context made"
     );
-    *held = Some((context, render));
+    *held = Some((context as usize, render));
     Ok(())
 }
 
@@ -538,7 +540,7 @@ pub fn before_upscale(
         },
     };
     let frame = FRAME.fetch_add(1, Relaxed) as u32 + 1;
-    let mut dispatch = DispatchDenoiser {
+    let dispatch = DispatchDenoiser {
         header: Header { kind: ffx::DISPATCH_DENOISER, next: &mut specular_desc.header },
         command_list: list.list.as_raw(),
         linear_depth: ffx::resource(&guides.depth, ffx::STATE_COMPUTE_READ),
@@ -564,10 +566,11 @@ pub fn before_upscale(
         }
     };
     let mut context = CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some((handle, _)) = context.as_mut() else { return };
+    let Some((address, _)) = context.as_mut() else { return };
+    let mut handle = *address as ffx::Context;
     let color_uav = crate::barriers::srv_to_uav_around(&guides.color);
     crate::barriers::record_textures(&list.list, &[color_uav[0]]);
-    let result = unsafe { (api.dispatch)(handle, &dispatch.header) };
+    let result = unsafe { (api.dispatch)(&mut handle, &dispatch.header) };
     crate::barriers::record_textures(&list.list, &[color_uav[1]]);
     if result != ffx::OK {
         skip(&format!("dispatch refused ({result})"));
