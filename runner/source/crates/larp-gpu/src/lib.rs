@@ -64,6 +64,7 @@ pub mod rrraw;
 pub(crate) mod mip_bias;
 pub mod ffx;
 pub mod fsr;
+pub mod rregen;
 pub mod xess;
 pub mod xefg;
 mod fsrfg;

@@ -58,6 +58,8 @@ pub enum Target {
     Sharpener,
     /// DLSS Ray Reconstruction: 0 off, 1 on.
     RayReconstruction,
+    /// AMD FSR Ray Regeneration: 0 off, 1 on.
+    RayRegeneration,
     /// DLSS 5 neural rendering on the finished picture
     /// (`larp_gpu::dlss::nr`, experimental): 0 off, 1 on.
     NeuralRendering,
@@ -189,6 +191,7 @@ impl Target {
             Target::AutoResolutionLowest => Some("performance"),
             Target::Sharpening => Some("0.4"),
             Target::RayReconstruction => Some("on"),
+            Target::RayRegeneration => Some("off"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::NeuralRenderingPasses => Some("1x"),
@@ -272,6 +275,7 @@ impl Target {
             | Target::Sharpening
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::RayRegeneration
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingPasses
@@ -1129,6 +1133,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
         env: Some("LARP_RR"),
+    },
+    Setting {
+        key: "ray_regeneration",
+        page: Page::Picture,
+        label: "Ray Regeneration",
+        about: "Off by default. AMD FSR Ray Regeneration denoises ray-traced lighting on a Radeon RX 9000 card. Needs amd_fidelityfx_denoiser_dx12.dll. LARP_RAY_REGEN=0 turns it off.",
+        target: Target::RayRegeneration,
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: Some("LARP_RAY_REGEN"),
     },
     Setting {
         key: "raw_reflections",

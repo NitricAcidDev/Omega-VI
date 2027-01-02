@@ -516,6 +516,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::AnisotropicFiltering => larp_gpu::parse_aniso(&text).map(f64::from),
         Target::TextureFiltering => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         Target::RayReconstruction
+        | Target::RayRegeneration
         | Target::ScreenEffect(_)
         | Target::Hdr
         | Target::Vsync
@@ -641,6 +642,7 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::Sharpening => larp_gpu::sharpen::ask(value.unwrap_or(0.4)),
         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
+        Target::RayRegeneration => larp_gpu::rregen::ask(value.map(|v| v != 0.0)),
         Target::NeuralRendering => larp_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRenderingScale => larp_gpu::dlss::nr::ask_scale(value),
         Target::NeuralRenderingPasses => larp_gpu::dlss::nr::ask_passes(value.map(|v| v as u32)),
@@ -730,6 +732,7 @@ fn ours_status(def: &Setting) -> String {
         }
         Target::Sharpening | Target::Sharpener => larp_gpu::sharpen::status(),
         Target::RayReconstruction => larp_gpu::rr::status(),
+        Target::RayRegeneration => larp_gpu::rregen::status(),
         Target::RawReflections => larp_gpu::rrraw::status(),
         Target::NeuralRendering
         | Target::NeuralRenderingScale
@@ -1018,6 +1021,7 @@ pub fn prepare_options(path: &Path) {
                 | Target::TextureSharpness
                 | Target::Upscaler
                 | Target::RayReconstruction
+                | Target::RayRegeneration
                 | Target::RawReflections
         ) {
             ours(o.def, o.written());
@@ -1396,6 +1400,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::Sharpening
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::RayRegeneration
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingPasses
@@ -1467,6 +1472,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::Sharpening
             | Target::Sharpener
             | Target::RayReconstruction
+            | Target::RayRegeneration
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NeuralRenderingPasses

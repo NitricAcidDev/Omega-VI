@@ -22,6 +22,9 @@ internal static class PicturePresetTests
                 $"{preset.Name} sets the whole tuning on an RTX card");
             check(!PicturePresets.Graphics(preset, rtx: false).ContainsKey("raw_reflections"),
                 $"{preset.Name} leaves Raw reflections alone on a card that cannot run them");
+            var amd = PicturePresets.Graphics(preset, rtx: false, rayRegen: true);
+            check(amd["ray_regeneration"] == wanted && !amd.ContainsKey("ray_reconstruction") && !amd.ContainsKey("raw_reflections"),
+                $"{preset.Name} sets Ray Regeneration on an RX 9000 card and leaves NVIDIA rows alone");
         }
 
         // Cards without Ray Reconstruction keep what the presets did before.
@@ -45,5 +48,11 @@ internal static class PicturePresetTests
         check(PicturePresets.IsRtx("NVIDIA GeForce RTX 5060 Ti") && PicturePresets.IsRtx("NVIDIA RTX A4000") &&
               !PicturePresets.IsRtx("NVIDIA GeForce GTX 1660") && !PicturePresets.IsRtx("AMD Radeon RX 9070 XT") &&
               !PicturePresets.IsRtx(null), "only RTX cards count as able to run Raw reflections");
+        check(PicturePresets.IsRayRegen("AMD Radeon RX 9070 XT") && PicturePresets.IsRayRegen("Radeon RX 9060") &&
+              !PicturePresets.IsRayRegen("AMD Radeon RX 7900 XTX") && !PicturePresets.IsRayRegen("NVIDIA GeForce RTX 5060 Ti") &&
+              !PicturePresets.IsRayRegen(null), "only Radeon RX 9000 cards count as able to run Ray Regeneration");
+        check(PicturePresets.Graphics(balanced, rtx: true)["ray_reconstruction"] == "on" &&
+              !PicturePresets.Graphics(balanced, rtx: true).ContainsKey("ray_regeneration"),
+            "an RTX card still starts Balanced with Ray Reconstruction");
     }
 }

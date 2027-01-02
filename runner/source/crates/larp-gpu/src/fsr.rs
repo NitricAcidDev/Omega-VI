@@ -112,6 +112,7 @@ pub fn prepare() -> Result<String, String> {
             if ffx::versions(ffx::CREATE_UPSCALE).is_empty() {
                 return Err(format!("the FidelityFX runtime offers no upscaler on this device ({line})"));
             }
+            crate::rregen::note_runtime();
             Ok(line)
         })
         .clone()
@@ -435,6 +436,20 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                     }
                     d.sharpen = u8::from(sharpness > 0.0);
                     d.sharpness = sharpness;
+                    if let (Some(color), Some(depth), Some(motion)) = (host[0], host[1], host[2]) {
+                        crate::rregen::before_upscale(
+                            list,
+                            color,
+                            depth,
+                            motion,
+                            title.render,
+                            title.jitter,
+                            title.vectors_scale,
+                            title.reset != 0,
+                            ctx_flags,
+                        );
+                        d.resources[0] = ffx::resource(color, stated[0]);
+                    }
                     let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
                     let result = context.record(title.reset != 0, |handle, reset| {
                         d.reset = u8::from(reset);

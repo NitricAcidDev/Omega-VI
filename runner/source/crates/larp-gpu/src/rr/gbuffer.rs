@@ -110,7 +110,8 @@ fn should_format_pass_key(logged: bool, probe_active: bool) -> bool {
 /// The probe observes all passes. Normal tracking needs a depth view and
 /// exactly the configured number of color slots, including null slots.
 pub(crate) fn active(targets: usize, has_depth: bool) -> bool {
-    probe_frames().is_some() || tracking_map(targets, has_depth && super::ready(), super::map).is_some()
+    probe_frames().is_some()
+        || tracking_map(targets, has_depth && (super::ready() || crate::rregen::asked()), super::map).is_some()
 }
 
 // Only the parsed layout is fixed for the run. Recheck readiness at each

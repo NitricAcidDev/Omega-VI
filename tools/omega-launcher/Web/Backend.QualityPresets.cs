@@ -27,7 +27,7 @@ internal sealed partial class Backend
     ];
 
     /// The models a new installation sets itself. One the player already set stops that.
-    private static readonly string[] DefaultModels = ["ray_reconstruction", "neural_rendering", "raw_reflections"];
+    private static readonly string[] DefaultModels = ["ray_reconstruction", "ray_regeneration", "neural_rendering", "raw_reflections"];
     private const string DefaultSelection = "default";
 
     private static Dictionary<string, string> AutomaticReflectionQuality() => new(StringComparer.Ordinal)
@@ -62,14 +62,16 @@ internal sealed partial class Backend
         var catalog = PreviewCatalog(PreviewRunnerExe());
         var graphics = AutomaticReflectionQuality();
         // A runner from before Raw reflections has no row for them.
-        if (!DefaultModels.All(key => key == "raw_reflections" ||
+        if (!DefaultModels.All(key => key is "raw_reflections" or "ray_regeneration" ||
                 catalog.Any(row => row.Key == key && row.Choices.Contains("off"))) ||
             catalog.Any(row => row.Value.Length != 0 &&
                 (graphics.ContainsKey(row.Key) || DefaultModels.Contains(row.Key)))) return;
 
         bool rtx = RtxCard();
+        bool rayRegen = VideoCard().RayRegen;
         foreach (string key in DefaultModels)
-            graphics[key] = rtx && PicturePresets.ModelKeys.Contains(key) ? "on" : "off";
+            graphics[key] = rtx && PicturePresets.ModelKeys.Contains(key) ? "on"
+                : rayRegen && key == "ray_regeneration" ? "on" : "off";
         var tuning = ReflectionPresetKeys.ToDictionary(key => key, _ => rtx ? "" : "0", StringComparer.Ordinal);
         if (rtx)
             foreach (var row in PicturePresets.Tuning) tuning[row.Key] = row.On;
@@ -107,7 +109,7 @@ internal sealed partial class Backend
         {
             // Frame generation can be changed on its own without leaving the preset. A preset chosen
             // before it had Raw reflections shows as the current settings until it is chosen again.
-            var wanted = PicturePresets.Graphics(picture, RtxCard());
+            var wanted = PicturePresets.Graphics(picture, RtxCard(), VideoCard().RayRegen);
             active = rows.All(row => row.Key == "frame_generation" ||
                 !wanted.TryGetValue(row.Key, out var value) || value == row.Value) ? picture.Id : "current";
         }
@@ -223,8 +225,9 @@ internal sealed partial class Backend
         {
             name = picture.Name;
             bool rtx = RtxCard();
-            var wanted = PicturePresets.Graphics(picture, rtx);
-            var reflections = PicturePresets.Reflections(picture, fileValues.GetValueOrDefault(QualitySelectionKey), rtx);
+            bool rayRegen = VideoCard().RayRegen;
+            var wanted = PicturePresets.Graphics(picture, rtx, rayRegen);
+            var reflections = PicturePresets.Reflections(picture, fileValues.GetValueOrDefault(QualitySelectionKey), rtx, rayRegen);
             foreach (var row in reflections.Graphics) wanted[row.Key] = row.Value;
             tuning = reflections.Tuning;
             tuning[QualitySelectionKey] = id;

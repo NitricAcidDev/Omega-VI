@@ -36,6 +36,7 @@ internal sealed partial class Backend
             target["reflex"] = "boost";
         }
         if (RtxCard()) target["raw_reflections"] = "on";
+        if (VideoCard().RayRegen) target["ray_regeneration"] = "on";
 
         if (on)
         {
@@ -92,13 +93,13 @@ internal sealed partial class Backend
     /// Whether the card can run Raw reflections. An unknown card counts as one that cannot.
     private static bool RtxCard() => VideoCard().Rtx;
 
-    private static (bool Nvidia, bool Rtx, double MemoryGb)? videoCard;
+    private static (bool Nvidia, bool Rtx, bool RayRegen, double MemoryGb)? videoCard;
 
     /// The largest graphics card Windows lists, and whether it is NVIDIA's.
-    private static (bool Nvidia, bool Rtx, double MemoryGb) VideoCard()
+    private static (bool Nvidia, bool Rtx, bool RayRegen, double MemoryGb) VideoCard()
     {
         if (videoCard is { } known) return known;
-        (bool Nvidia, bool Rtx, double MemoryGb) best = (false, false, 0);
+        (bool Nvidia, bool Rtx, bool RayRegen, double MemoryGb) best = (false, false, false, 0);
         try
         {
             using var adapters = Registry.LocalMachine.OpenSubKey(
@@ -113,7 +114,7 @@ internal sealed partial class Backend
                 {
                     var description = adapter.GetValue("DriverDesc") as string;
                     best = (description?.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) == true,
-                        PicturePresets.IsRtx(description), gb);
+                        PicturePresets.IsRtx(description), PicturePresets.IsRayRegen(description), gb);
                 }
             }
         }
