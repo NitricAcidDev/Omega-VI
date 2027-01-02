@@ -637,12 +637,7 @@ internal sealed partial class Backend
     {
         string value = settings.Folder?.Trim() ?? "";
         if (value.Length == 0) return null;
-        try
-        {
-            var exe = Path.Combine(value, GameExe);
-            return File.Exists(exe) ? Path.GetFullPath(exe) : null;
-        }
-        catch (ArgumentException) { return null; }
+        return GameFolder.FindExecutable(value, GameExe);
     }
 
     private string? LocalRoot()
@@ -670,7 +665,7 @@ internal sealed partial class Backend
     {
         using var dialog = new FolderBrowserDialog
         {
-            Description = "Choose the folder containing " + GameExe,
+            Description = "Choose the folder containing " + GameExe + ", or another GDK folder with MicrosoftGame.config",
             UseDescriptionForTitle = true,
             SelectedPath = Directory.Exists(settings.Folder) ? settings.Folder : "",
         };
@@ -678,7 +673,7 @@ internal sealed partial class Backend
         Set("Folder", dialog.SelectedPath);
         _ = RunChecksAsync();
         return new { changed = true, valid = GamePath() is not null,
-            message = GamePath() is null ? $"{GameExe} is not in that folder. Choose the folder that contains it." : "Game folder set." };
+            message = GamePath() is null ? $"{GameExe} is not in that folder, and MicrosoftGame.config does not name an executable there." : "Game folder set." };
     }
 
     private object? SwitchPlayerProfile(int id)
@@ -762,8 +757,8 @@ internal sealed partial class Backend
             nvidia = VideoCard().Nvidia,
             gameValid = game is not null,
             gameDirectory,
-            showSpecialEdition = dlc.ShowSpecialEdition,
-            showBonusPack = dlc.ShowBonusPack,
+            showSpecialEdition = game is not null && GameFolder.IsThisTitle(game, GameExe) && dlc.ShowSpecialEdition,
+            showBonusPack = game is not null && GameFolder.IsThisTitle(game, GameExe) && dlc.ShowBonusPack,
             playerProfiles = new { active = PlayerProfiles.Active, entries = PlayerProfiles.Entries(),
                 canSwitch = LaunchIdle && !updatingMods && !checkingModUpdates },
             enabled = new

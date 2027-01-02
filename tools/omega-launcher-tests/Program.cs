@@ -18,6 +18,40 @@ ProPresetTests.Run(Check);
 PicturePresetTests.Run(Check);
 BenchSpotsTests.Run(Check);
 
+{
+    string root = Directory.CreateTempSubdirectory("omega-game-folder-").FullName;
+    try
+    {
+        string title = Directory.CreateDirectory(Path.Combine(root, "title")).FullName;
+        File.WriteAllText(Path.Combine(title, "game_scarlett_master.exe"), "exe");
+        File.WriteAllText(Path.Combine(title, "MicrosoftGame.config"),
+            "<Game><TitleId>7952987A</TitleId><ExecutableList><Executable Name=\"game_scarlett_master.exe\"/></ExecutableList></Game>");
+        Check(GameFolder.FindExecutable(title, "game_scarlett_master.exe") == Path.GetFullPath(Path.Combine(title, "game_scarlett_master.exe")),
+            "This title still opens game_scarlett_master.exe");
+        Check(GameFolder.IsThisTitle(Path.Combine(title, "game_scarlett_master.exe"), "game_scarlett_master.exe"),
+            "This title keeps its tuned launch");
+
+        string unknown = Directory.CreateDirectory(Path.Combine(root, "unknown")).FullName;
+        File.WriteAllText(Path.Combine(unknown, "game_scarlett_master.exe"), "new-build");
+        File.WriteAllText(Path.Combine(unknown, "MicrosoftGame.config"),
+            "<Game><TitleId>7952987A</TitleId><ExecutableList><Executable Name=\"game_scarlett_master.exe\"/></ExecutableList></Game>");
+        Check(GameFolder.FindExecutable(unknown, "game_scarlett_master.exe") == Path.GetFullPath(Path.Combine(unknown, "game_scarlett_master.exe")),
+            "An unknown build of this title still uses game_scarlett_master.exe");
+        Check(GameFolder.IsThisTitle(Path.Combine(unknown, "game_scarlett_master.exe"), "game_scarlett_master.exe"),
+            "An unknown build of this title is not the other-game fallback");
+
+        string other = Directory.CreateDirectory(Path.Combine(root, "other")).FullName;
+        File.WriteAllText(Path.Combine(other, "OtherGame.exe"), "exe");
+        File.WriteAllText(Path.Combine(other, "MicrosoftGame.config"),
+            "<Game><TitleId>00AB4321</TitleId><ExecutableList><Executable Name=\"OtherGame.exe\" Id=\"Game\"/></ExecutableList></Game>");
+        Check(GameFolder.FindExecutable(other, "game_scarlett_master.exe") == Path.GetFullPath(Path.Combine(other, "OtherGame.exe")),
+            "Another GDK folder opens the executable MicrosoftGame.config names");
+        Check(!GameFolder.IsThisTitle(Path.Combine(other, "OtherGame.exe"), "game_scarlett_master.exe"),
+            "Another GDK folder stays off this title's tuning");
+    }
+    finally { Directory.Delete(root, true); }
+}
+
 Check(UpdateVersions.ReleaseIsNewer("v1.2.1", "1.2.0", "900") == true,
     "Stable detects a newer release even when the installed commit count is higher");
 Check(UpdateVersions.ReleaseIsNewer("v1.2.0", "1.2.0", "900") == false &&

@@ -516,8 +516,13 @@ fn main() -> Result<()> {
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 run::remember_window(&exe);
-                mods::start_ultrawide(exe.parent());
-                mods::load_mods();
+                // Ultrawide and native mods stay on this title, including an unknown build of it.
+                if tuned_title_launch(&exe) {
+                    mods::start_ultrawide(exe.parent());
+                    mods::load_mods();
+                } else {
+                    tracing::info!("ultrawide and mods: off (generic GDK fallback)");
+                }
             }
             run::run(&exe, unimplemented, strict, execute, console, stream_budget, card_budget, &title_args)
         }
@@ -546,6 +551,17 @@ fn show_config() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// This title, including an unknown build of it. Other GDK executables take the fallback.
+fn tuned_title_launch(exe: &std::path::Path) -> bool {
+    if larp_game::manifest::this_title_exe(exe) {
+        return true;
+    }
+    let Ok(bytes) = std::fs::read(exe) else {
+        return false;
+    };
+    larp_game::identify(&blake3::hash(&bytes).to_hex()).is_some()
 }
 
 /// Paths given on the command line, or the game directory (`LARP_GAME_DIR`).

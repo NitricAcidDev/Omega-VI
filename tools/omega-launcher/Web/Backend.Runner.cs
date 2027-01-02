@@ -159,7 +159,10 @@ internal sealed partial class Backend
     private void ApplyAdvancedEnvironment(ProcessStartInfo start)
     {
         if (!testing) InitializeDefaultSettings();
-        RunnerEnvironment.Apply(start, GameDlc.ForLaunch(fileValues, DlcScan()));
+        if (GamePath() is { } launched && GameFolder.IsThisTitle(launched, GameExe))
+            RunnerEnvironment.Apply(start, GameDlc.ForLaunch(fileValues, DlcScan()));
+        else
+            RunnerEnvironment.Apply(start, fileValues);
         // The owner's own builds measure their switches while the game is played, unless turned off.
         if (Launcher.IsDeveloper && !fileValues.ContainsKey("OMEGA_ENV_OMEGA_PLAY_TEST"))
             start.Environment.TryAdd("OMEGA_PLAY_TEST", "1");
@@ -296,8 +299,11 @@ internal sealed partial class Backend
         if (keroseneSession || sandbox || openKeroseneLobby)
             return new { toast = "Kerosene Multiplayer is retired in Omega Runner NG. Use Mods → ReVIvedMP for multiplayer." };
         const bool coOpReady = false;
+        bool thisTitle = GameFolder.IsThisTitle(exe, GameExe);
+        if (!thisTitle && (sandbox || soloSandbox || viMpBrowser || benchmark is not null || testScene is not null))
+            return new { toast = "Sandbox, multiplayer, benchmarks and test scenes stay on this title." };
         bool storyStart = !shadersOnly && !keroseneSession && !sandbox;
-        bool viMp = storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
+        bool viMp = thisTitle && storyStart && settings.ViMpOn && ViMpInstalled && ViMpGameSupported(exe);
 
         if (viMpBrowser && !viMp) return new { toast = "Enable VI-MP and select game build 1.0.2.1." };
         var start = new ProcessStartInfo(runner)
@@ -352,7 +358,7 @@ internal sealed partial class Backend
         start.Environment.Remove("OMEGA_PRESENCE_LOG_DIR");
         // Picked on the Single Player page: the runner goes straight into the game once ready.
         start.Environment["OMEGA_SINGLE_DIRECT"] = storyStart && singleDirect ? "1" : "0";
-        start.Environment["OMEGA_SOLO_SANDBOX"] = storyStart && SoloSandboxReady(exe, repo) ? "1" : "0";
+        start.Environment["OMEGA_SOLO_SANDBOX"] = thisTitle && storyStart && SoloSandboxReady(exe, repo) ? "1" : "0";
         start.Environment.Remove("OMEGA_SANDBOX");
         start.Environment.Remove("OMEGA_MODE_PLAYTIME_DIR");
         start.Environment.Remove("OMEGA_COOP_SAVE_DIR");
@@ -363,11 +369,15 @@ internal sealed partial class Backend
         start.Environment.Remove("VIMP_NUI_HOST");
         start.Environment.Remove("VIMP_LOG_UPLOAD");
         start.Environment.Remove("OMEGA_CUSTOM_MODS_DIR");
-        if (!shadersOnly)
+        if (!shadersOnly && thisTitle)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneMods;
             if (settings.CustomModsOn) start.Environment["OMEGA_CUSTOM_MODS_DIR"] = CustomModsFolder;
             start.Environment["VICTORY_ACH_DIR"] = Path.Combine(PlayerProfiles.Root, "meritline");
+        }
+        else if (!shadersOnly)
+        {
+            start.Environment["LARP_NO_MODS"] = "1";
         }
         start.Environment["OMEGA_COOP_PADS"] = "0";
         start.Environment["OMEGA_PREVIEW_TRAINER"] = "0";
@@ -376,7 +386,7 @@ internal sealed partial class Backend
         start.Environment["LARP_DATA_DIR"] = PlayerProfiles.Data;
         start.Environment["LARP_CACHE_DIR"] = PreviewCacheDirectory();
         start.Environment["OMEGA_GRAPHICS_FILE"] = PreviewGraphics;
-        if (!shadersOnly && PreviewDefaultsPath(exe, seriesX) is { } defaults)
+        if (thisTitle && !shadersOnly && PreviewDefaultsPath(exe, seriesX) is { } defaults)
             start.Environment["OMEGA_GRAPHICS_DEFAULTS"] = defaults;
         if (!testing) SyncFile();
         if (!shadersOnly)
@@ -391,7 +401,7 @@ internal sealed partial class Backend
             start.ArgumentList.Add(workers.ToString(CultureInfo.InvariantCulture));
         }
         start.Environment["OMEGA_START_MENU"] =
-            !storyStart || (!openKeroseneLobby && fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0") ? "0" : "1";
+            !thisTitle || !storyStart || (!openKeroseneLobby && fileValues.GetValueOrDefault("OMEGA_OMEGA_START_MENU", "") == "0") ? "0" : "1";
         if (keroseneSession)
         {
             start.Environment["LARP_MODS_DIR"] = KeroseneSessionMods;
@@ -511,7 +521,7 @@ internal sealed partial class Backend
             return null;
         }
         // Omega's own native keys (runner\native-input, built beside the runner): Story only.
-        if (storyStart && !viMp && HasNativeKeys(slot))
+        if (thisTitle && storyStart && !viMp && HasNativeKeys(slot))
         {
             start.Environment["OMEGA_NATIVE_BINDS"] = "1";
             start.Environment["OMEGA_NATIVE_BINDS_DATA"] = ModFolders.Resolve("native-binds");
@@ -522,12 +532,12 @@ internal sealed partial class Backend
             using var browser = OpenViMpBrowser(start);
             return null;
         }
-        if (storyStart) ImportMeritline();
-        if (!TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
+        if (thisTitle && storyStart) ImportMeritline();
+        if (thisTitle && !TryApplyModSwitches(soloSandbox)) return new { toast = modSwitchError };
         string storySaves = PlayerProfiles.Data;
         if (PlayerProfiles.Active == 0)
             CopyPreviewSaves(exe, Path.Combine(OmegaPaths.Root, LegacyNames.OldStorageFolder, "data"), storySaves);
-        SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
+        if (thisTitle) SetModFile(CoopPlugin(Path.GetDirectoryName(exe)!), false);
         TemporaryKeroseneSession? temporarySession = null;
         if (keroseneSession)
         {

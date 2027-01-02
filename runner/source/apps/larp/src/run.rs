@@ -138,6 +138,10 @@ pub fn run(
         Some(build) => println!("build          {} ({hash})", build.label),
         None => println!("build          unknown ({hash})"),
     }
+    let this_title = known.is_some() || larp_game::manifest::this_title_exe(exe);
+    if !this_title {
+        println!("title          generic GDK fallback");
+    }
 
     // Patch only the loader's private copy. The original hash selects the
     // supported image, and both ends of the table must be file-backed.

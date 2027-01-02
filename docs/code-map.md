@@ -9,7 +9,7 @@ here, then read the lines around the match. Correct this page when you move some
 |---|---|---|
 | Launcher page (layout, text, buttons) | `tools/omega-launcher/ui/`: `index.html`, `app.js`, `app.css`; setting rows and texts in `catalog.js` | launcher tests |
 | Launcher feature (C# behind the page) | `tools/omega-launcher/Web/Backend.<Feature>.cs`; message dispatch and shared state in `Backend.cs` | launcher tests |
-| Launching, repair and runner choice | `Web/Backend.Runner.cs`, `RunnerPackage.cs`, `RunnerSlots.cs`, `RunnerFolder.cs` | launcher tests, `Test-LauncherRecovery.ps1` |
+| Launching, repair and runner choice | `Web/Backend.Runner.cs`, `Web/GameFolder.cs`, `RunnerPackage.cs`, `RunnerSlots.cs`, `RunnerFolder.cs` | launcher tests, `Test-LauncherRecovery.ps1` |
 | Launcher updates | `Updater.cs`, `StandaloneRelease.cs`, `Web/UpdateWindow*.cs`, `Web/Backend.AutoUpdate.cs` | launcher tests |
 | Presets | `Web/Backend.QualityPresets.cs`, `Web/Backend.PresetShare.cs`, `Web/PresetFile.cs` | launcher tests |
 | Saves and storage | `SaveBackups.cs`, `Storage*.cs`, `Web/Backend.SaveBackups.cs` | launcher tests |
