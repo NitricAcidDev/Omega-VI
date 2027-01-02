@@ -142,7 +142,8 @@ function entry(c) {
   }
   const face = (src) => src.startsWith('https://avatars.githubusercontent.com/') &&
     el('img', { src, alt: '', width: 20, height: 20, loading: 'lazy' });
-  const bots = BOTS.filter(([, name]) => c.coauthors.includes(name));
+  // Same order as the names: the author, then the co-authors as their trailers list them.
+  const bots = c.coauthors.map((name) => BOTS.find((bot) => bot[1] === name)).filter(Boolean);
   item.append(el('div', { className: 'who' },
     el('span', { className: 'faces' }, face(c.avatar), ...bots.map(([, , id]) => face(`https://avatars.githubusercontent.com/u/${id}?s=40`))),
     el('span', { textContent: [c.author, ...c.coauthors].join(' and ') }),
