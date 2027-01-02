@@ -347,8 +347,8 @@ result each gave their message. The player's saves and settings kept their bytes
 
 ## Speed changes from the maintained fork (28 December)
 
-On branch `fps-vc`, installed for a test, **not seen in game, no frame rate measured, not on
-Main**. 83 of the fork's speed commits since 22 December, each naming its origin. They are mostly
+The speed changes from `fps-vc` were merged (`1c55afaf`). **Not seen in game, no frame rate
+measured.** 83 of the fork's speed commits since 22 December, each naming its origin. They are mostly
 processor and memory work, so little change in average FPS is expected on a card-bound PC. Two
 change behaviour and have switches: `LARP_TRIM_EMPTY_PAGES=0` (empty title memory left in RAM) and
 `LARP_RESIDENCY_TITLE_HEAP=0` (title heap at the default priority). The rest have none; going back
@@ -641,10 +641,10 @@ next launch still has Neural Rendering.
 
 ## Upstream 0.9.1 base and the native preview on Main (23 December 2026)
 
-Runner NG is on upstream 0.9.1 ([port notes](upstream-091-port.md)), with the native keyboard
-and mouse preview merged (off by default). All test suites pass and the runner builds; **not yet
-run in game**. Check the list in the port notes first. Going back: build the commit before
-the merge.
+Runner NG is on upstream 0.9.1 ([port notes](upstream-091-port.md)). Native keys are on by
+default from 4.0.0; the 23 December preview was off by default. v4.2.0 carries a played runner.
+The 23 December line that this base had not been run in game is out of date. Remaining play
+checks stay in the later native-keys entries.
 
 ## Mouse reaches the game behind F1 with JF controls on (23 December 2026)
 
@@ -683,11 +683,10 @@ the installer ran; **not yet started in game**: watch for a refused hook in
 
 ## Native keyboard and mouse preview (23 December 2026)
 
-An optional second input mode with its own actions and keys per situation. It is off by
-default; turn it on in F1, Controls, Keyboard and mouse mode. Built and covered by synthetic
-tests, **not yet tried in game**: no context is verified by play. Detail, the action
-comparison, known gaps and rollback are in [native-keyboard-mouse.md](native-keyboard-mouse.md).
-Next: the owner tries movement, camera and menus, then on foot, phone, wheel and driving.
+An optional second input mode with its own actions and keys per situation. On 23 December it
+was off by default. Native keys are now the default from 4.0.0
+([native-keyboard-mouse.md](native-keyboard-mouse.md)). Built and covered by synthetic
+tests. Later native-keys changes still need play checks; see the entries above.
 
 ## Chrome reflections streak while driving (23 December 2026)
 
@@ -719,7 +718,8 @@ Omega Runner NG is the default. The photo export and glyph fixes landed.
 The grille dots and the sandy mirror reflections are explained: the first is
 fixed, the second needs Ray Reconstruction on. Still open are the TV glass
 and the elevator panels, dusk sun glare on water, and FPS. Real play on the
-RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal.
+RTX 5060 Ti rig is about 23 to 26 base FPS, against the 30 FPS goal of that day.
+The current goal is 40 base FPS.
 
 ## Game settings gameplay checks
 
@@ -762,10 +762,10 @@ The Mods page installs letilav0/VISE and puts it beside the runner only for a
 single player start (`tools/omega-launcher/ProxyLoader.cs`). Launcher tests and
 a page screenshot passed. Not yet checked: a real download and install, and a
 game start with VISE (Insert menu, its controller combo, running with Kerosene).
-## Runner NG on upstream 0.9.0, not played yet
+## Runner NG on upstream 0.9.0 (history)
 
-The base moved from upstream 0.7.3 to 0.9.0. Every test suite passes, but it
-has not been checked in the game. [The port notes](upstream-090-port.md) list what
+The base moved from upstream 0.7.3 to 0.9.0 on 22 December, then to 0.9.1.
+v4.2.0 carries a played 0.9.1 runner. [The port notes](upstream-090-port.md) list what
 changed, what was dropped and what to check in the game. In notes below, patch
 numbers under 300 mean the earlier patch set.
 
@@ -781,9 +781,8 @@ numbers under 300 mean the earlier patch set.
 - Have the owner verify Chapter 1 Sandbox wording and Kerosene loading in
   Sandbox versus Story. The runner compiled and its graphics catalog ran,
   and launcher tests covered profile defaults. Gameplay remains unchecked.
-- Clarify whether unifying runners means the pinned and standalone update
-  paths, which now share the Stable installer, or removing the separate
-  Legacy runner. Keep Legacy changes outside scope pending that decision.
+- The Legacy runner was removed on 22 December 2026
+  ([Legacy runner removed](#legacy-runner-removed-22-december-2026)).
 
 ## Mod installs in the standalone launcher
 

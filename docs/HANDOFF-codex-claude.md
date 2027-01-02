@@ -4,7 +4,8 @@ Two agents work on this checkout at the same time. This says who has what, and
 how to stay out of each other's way. The rules in [AGENTS.md](../AGENTS.md) still
 apply. `<repo>` and `<locks>` are the places named there.
 
-State written at about 03:10 on 27 December, with `Main` at `fa1e6c70`. Check
+State written at about 03:10 on 27 December, with `Main` at `fa1e6c70`. This is
+that day's coordination snapshot, not current Main. Check
 `git log`, `git worktree list` and this file again before relying on it.
 
 ## Update: Claude took over the run

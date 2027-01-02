@@ -20,7 +20,8 @@ game**, and nothing was tried on a DualSense.
   one ultrawide tile fix instead of two, better device-removed and frame generation hitch
   reports, separate DLSS Super Resolution and Ray Reconstruction preset handling.
 
-The upstream reports no translation changes, so `shaderCacheRevision` stays 3.
+The upstream reported no translation changes, so `shaderCacheRevision` stayed 3
+at that port. The current revision is 4.
 
 ## Left out on purpose
 
@@ -51,8 +52,9 @@ an interactive check on both Home and Settings.
 
 ## Not done
 
-- Monitor choice and window placement (`2c9af7d8`), mod update checks (`7fe3a21e`), crash
-  report naming (`dc9edc06`, `fad58950`).
+- Mod update checks (`7fe3a21e`), crash report naming (`dc9edc06`, `fad58950`).
+  Monitor choice and window placement (`2c9af7d8`) are in the launcher:
+  **Game display** and **Remember window placement**.
 - Picture prompts (`d9a853d5`, `e9b69409`), ray tracing diagnostics, XeSS frame generation
   number, Vietnamese.
 - Keyboard and mouse off switch: Omega already has one.

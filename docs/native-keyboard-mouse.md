@@ -20,8 +20,8 @@ the runner as `native-binds/omega_input.dll`.
   carried over.
 
 All defaults: [native-input-defaults.md](../runner/native-input/docs/native-input-defaults.md).
-That page comes from the upstream mod; where it speaks of installing a DLL into `mods`, Omega does
-that for you.
+That page comes from the upstream mod; where it speaks of installing a DLL into `mods` or of
+`mods\native-input\native-bindings.ini`, Omega keeps the keys in `native-binds`.
 
 ## Where it applies
 

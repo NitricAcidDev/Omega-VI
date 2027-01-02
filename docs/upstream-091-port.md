@@ -7,9 +7,11 @@ pass. FPS and picture figures there are upstream's, not measured here.
 
 ## New for players
 
-- **Raw reflections** (off): sharper, fuller reflections, mostly on night water.
+- **Raw reflections**: sharper, fuller reflections, mostly on night water.
   Needs Ray Reconstruction and an NVIDIA RTX card. Costs some FPS and video
-  memory. Restart after changing it.
+  memory. Restart after changing it. The runner's own default stays off; a new
+  installation on an RTX card starts with Raw reflections on because the
+  launcher writes that choice.
 - **Steadier sound** (off): for audio dropouts.
 - **PS5 Pro preset**: the upstream's upgraded reflections, volumetrics, streaming
   and texture limits.
@@ -20,8 +22,8 @@ pass. FPS and picture figures there are upstream's, not measured here.
 
 ## Shader cache
 
-Keep it. The upstream reports no changed translations on NVIDIA, so
-`shaderCacheRevision` stays 3.
+Keep it. The upstream reported no changed translations on NVIDIA, so
+`shaderCacheRevision` stayed 3 at that port. The current revision is 4.
 
 ## Still to check in the game
 
