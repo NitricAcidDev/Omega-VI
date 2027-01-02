@@ -349,6 +349,46 @@ const SHADOW: ReplacementKey = (ReplacementHash(0x191e_caed_66ee_a3b1), "compute
 // null slot and shared constant-buffer view from view_heap_layout.hlsli.
 const FACE_RIG: ReplacementKey = (ReplacementHash(0x0aa7_9340_9479_4dbf), "compute");
 
+/// Replacements written for NVIDIA's compiler. On an AMD card the title's
+/// translated programs are smaller and faster. NVIDIA keeps the replacements.
+/// Adapted from the Coroq contributors' AMD path (GPL-3.0-or-later):
+/// sun shadows `191ecaed66eea3b1`, particle lighting `2561af9577c47289`,
+/// ray-tile sort `a1bf269d5b19f025`.
+const AMD_TITLE_PROGRAMS: [ReplacementHash; 3] = [
+    ReplacementHash(0x191e_caed_66ee_a3b1),
+    ReplacementHash(0x2561_af95_77c4_7289),
+    ReplacementHash(0xa1bf_269d_5b19_f025),
+];
+
+/// `LARP_AMD_REPLACE_EXCLUDE`: unset on AMD leaves [`AMD_TITLE_PROGRAMS`] to
+/// the title's translation. `0`, `off` or an empty list keeps Omega's
+/// replacements. A list of hashes leaves only those programs to the title.
+/// Other cards ignore the switch.
+fn amd_leaves_to_title(hash: ReplacementHash, amd: bool, asked: Option<&str>) -> bool {
+    if !amd {
+        return false;
+    }
+    match asked.map(str::trim) {
+        Some("0" | "off" | "false" | "no" | "") => false,
+        Some(list)
+            if list != "1"
+                && !list.eq_ignore_ascii_case("on")
+                && !list.eq_ignore_ascii_case("true") =>
+        {
+            list.split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+                .filter(|part| !part.is_empty())
+                .any(|part| ReplacementHash::parse(&part.to_ascii_lowercase()) == Some(hash))
+        }
+        _ => AMD_TITLE_PROGRAMS.contains(&hash),
+    }
+}
+
+fn amd_leaves_program_to_title(hash: ReplacementHash) -> bool {
+    static ASKED: OnceLock<Option<String>> = OnceLock::new();
+    let asked = ASKED.get_or_init(|| std::env::var("LARP_AMD_REPLACE_EXCLUDE").ok());
+    amd_leaves_to_title(hash, larp_shader::emit::host_is_amd(), asked.as_deref())
+}
+
 fn face_rig_supported(amd: bool, wine: bool, wave: u32, null: u32, heap_view: u32) -> bool {
     amd && wine && wave == 64 && null == 999_999 && heap_view == 606_783
 }
@@ -516,6 +556,9 @@ impl Replacements {
     /// must agree. A missing or refused sidecar never falls back to -O3.
     fn active(&self, key: ReplacementKey, use_od: bool) -> Option<&File> {
         let base = self.files.get(&key)?;
+        if amd_leaves_program_to_title(key.0) {
+            return None;
+        }
         // rr-raw:begin
         // The raw reflections run their own form of this program, made from the title's. Asked
         // here: the folder is read before the settings are.
@@ -1807,6 +1850,25 @@ pub(crate) fn report() {
 mod tests {
     use super::{File, ReplacementHash, Replacements, SHADOW, key, retired};
     use std::sync::OnceLock;
+
+    #[test]
+    fn amd_leaves_nvidia_shaped_replacements_to_the_title_unless_asked_otherwise() {
+        use super::{AMD_TITLE_PROGRAMS, ReplacementHash, amd_leaves_to_title};
+        let sun = AMD_TITLE_PROGRAMS[0];
+        let particles = AMD_TITLE_PROGRAMS[1];
+        let tiles = AMD_TITLE_PROGRAMS[2];
+        let other = ReplacementHash(0x002e_93a6_cc2a_a355);
+        for hash in [sun, particles, tiles] {
+            assert!(amd_leaves_to_title(hash, true, None));
+            assert!(!amd_leaves_to_title(hash, false, None));
+            assert!(!amd_leaves_to_title(hash, true, Some("0")));
+            assert!(!amd_leaves_to_title(hash, true, Some("")));
+        }
+        assert!(!amd_leaves_to_title(other, true, None));
+        assert!(amd_leaves_to_title(tiles, true, Some("A1BF269D5B19F025")));
+        assert!(!amd_leaves_to_title(sun, true, Some("A1BF269D5B19F025")));
+        assert!(amd_leaves_to_title(sun, true, Some("1")));
+    }
 
     #[test]
     fn facial_rig_requires_wave64_on_wine_and_the_portable_heap_layout() {
