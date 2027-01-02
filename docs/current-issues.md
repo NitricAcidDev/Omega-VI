@@ -5,6 +5,10 @@ and are part of it are out of date on that point only; whether each fix works is
 `shaderCacheRevision` is 5 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
 regenerated.
 
+## NVIDIA hand-written compute (2 January)
+
+On NVIDIA, 25 compute programs Omega did not already replace use hand-written versions. AMD and other cards keep the title shader. `LARP_NVIDIA_COMPUTE=0` leaves them to the title. Overlapping hashes keep Omega's own replacements. Off-by-default and picture-changing forms were not taken. Not compiled on this Linux check, and not played. Next: a Windows runner build, then an NVIDIA play log that those programs are replaced, and an AMD log that they stay translated.
+
 ## NVIDIA fog replacements (2 January)
 
 On NVIDIA the fog programs `8bbcbda6008eaa37` and `915ed81ea580a276` use hand-written replacements. AMD and other cards keep the title shader. `LARP_FOG_REPLACEMENTS=0` leaves them to the title on NVIDIA too. Named views use Omega's promoted table space. `shaderCacheRevision` is 5. Not compiled on this Linux check, and not played. Next: a Windows runner build, then an NVIDIA play log that those two programs are replaced, and an AMD log that they stay translated.

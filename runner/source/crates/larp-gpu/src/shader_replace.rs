@@ -96,8 +96,8 @@ impl Binding {
     /// dimension can only establish the raw/typed distinction.
     fn matches_shape(&self, shape: u8) -> bool {
         let dimension = shape & 0x7f;
-        (self.kind == 4) == (dimension == 11)
-            && self.resource_kind.is_none_or(|k| k == u32::from(dimension))
+        let raw = matches!(self.kind, 4 | 7);
+        raw == (dimension == 11) && self.resource_kind.is_none_or(|k| k == u32::from(dimension))
     }
 }
 
@@ -209,6 +209,10 @@ struct File {
     srvs: Vec<(u8, u8, u32, u32)>,
     /// User-data dword index for `USER_PROMOTED_SRV_SHIFTS` declared by `.srvs` or `.tsrvs`.
     srv_shift_dword: Option<u32>,
+    /// `.srvs` `heap <last>`: the replacement indexes the view heap up to this title slot.
+    view_heap_end: Option<u32>,
+    /// `.srvs` `sampler <n>`: add a point sampler with a transparent border at `s<n>`.
+    extra_sampler: Option<u8>,
     /// Tier-3 1-DWORD descriptor-table SRVs declared by `<hash>.<stage>.tsrvs`:
     /// `(t_reg, table_slot, entry, encoded_shape)` in `PROMOTED_TABLE_SRV_SPACE`.
     tsrvs: Vec<(u8, u8, u32, u8)>,
@@ -248,10 +252,10 @@ impl File {
                         self.tsrvs.iter().any(|&(t, _, _, shape)| t == r && b.matches_shape(shape))
                     })
                 }
-                (PROMOTED_TABLE_SRV_SPACE, 6) => !covered(b.lower, b.upper, |r| {
+                (PROMOTED_TABLE_SRV_SPACE, 6 | 7) => !covered(b.lower, b.upper, |r| {
                     self.tuavs.iter().any(|&(u, _, _, shape)| u == r && b.matches_shape(shape))
                 }),
-                (PROMOTED_TABLE_SRV_SPACE, 5 | 7..=9) => true,
+                (PROMOTED_TABLE_SRV_SPACE, 5 | 8 | 9) => true,
                 _ => false,
             }
         })
@@ -318,7 +322,10 @@ impl File {
         if self.cbvs.iter().any(|b| !bound(ROOT_CBV_SPACE, 2, b.0))
             || self.srvs.iter().any(|t| !bound(ROOT_CBV_SPACE, 4, t.0))
             || self.tsrvs.iter().any(|t| !bound(PROMOTED_TABLE_SRV_SPACE, if t.3 == 11 { 4 } else { 3 }, t.0))
-            || self.tuavs.iter().any(|u| !bound(PROMOTED_TABLE_SRV_SPACE, 6, u.0))
+            || self.tuavs.iter().any(|u| {
+                let kind = if u.3 & 0x7f == 11 { 7 } else { 6 };
+                !bound(PROMOTED_TABLE_SRV_SPACE, kind, u.0)
+            })
         {
             return Err("binding sidecar declares a register absent from the DXIL".to_owned());
         }
@@ -337,6 +344,7 @@ impl File {
     fn uses_promoted_bindings(&self) -> bool {
         !self.cbvs.is_empty()
             || !self.srvs.is_empty()
+            || self.srv_shift_dword.is_some()
             || !self.tsrvs.is_empty()
             || !self.tuavs.is_empty()
     }
@@ -418,6 +426,52 @@ fn fog_left_to_title(hash: ReplacementHash) -> bool {
     static ASKED: OnceLock<Option<String>> = OnceLock::new();
     let asked = ASKED.get_or_init(|| std::env::var("LARP_FOG_REPLACEMENTS").ok());
     !fog_replacements_on(larp_shader::emit::host_nvidia(), asked.as_deref())
+}
+
+/// Hand-written compute programs Omega did not already replace. NVIDIA
+/// only. Adapted from the Coroq contributors (GPL-3.0-or-later).
+const NVIDIA_COMPUTE: &[ReplacementHash] = &[
+    ReplacementHash(0x8cb2_7ccf_2d50_c606),
+    ReplacementHash(0xcf7a_9d32_8289_d2a8),
+    ReplacementHash(0x7188_3e40_620a_567a),
+    ReplacementHash(0xab54_55fc_6abb_804f),
+    ReplacementHash(0x3b47_1c12_2be7_9b3e),
+    ReplacementHash(0x4fb4_1636_9fc5_0b6e),
+    ReplacementHash(0x764c_a63d_aec9_c616),
+    ReplacementHash(0x2809_db6c_31de_483d),
+    ReplacementHash(0x9d1d_228b_02e5_6a96),
+    ReplacementHash(0xe622_b718_b6d9_b057),
+    ReplacementHash(0x488b_12f5_81b3_7bfc),
+    ReplacementHash(0x5772_4872_8544_d74b),
+    ReplacementHash(0x3811_b073_4e38_9cd6),
+    ReplacementHash(0x51b2_cf55_e244_b3f5),
+    ReplacementHash(0xcb6a_dcc6_da26_13ff),
+    ReplacementHash(0x3d00_2bca_5106_9e01),
+    ReplacementHash(0xf753_697c_1c03_772b),
+    ReplacementHash(0x5964_b734_c70b_91eb),
+    ReplacementHash(0x7842_e2ce_8ccd_9280),
+    ReplacementHash(0x5e3d_d99e_0f06_7aee),
+    ReplacementHash(0xae0d_eeaf_e219_c15c),
+    ReplacementHash(0xbc6c_a78d_5425_c179),
+    ReplacementHash(0x5cf0_0dc3_9042_edaf),
+    ReplacementHash(0x65de_113e_23fa_4fdd),
+    ReplacementHash(0x804b_342c_b4b9_d1e9),
+];
+
+/// `LARP_NVIDIA_COMPUTE`: unset on NVIDIA uses [`NVIDIA_COMPUTE`]. `0`,
+/// `off` or `false` leaves those programs to the title. Other cards keep
+/// the title shader.
+fn nvidia_compute_on(nvidia: bool, asked: Option<&str>) -> bool {
+    fog_replacements_on(nvidia, asked)
+}
+
+fn nvidia_compute_left_to_title(hash: ReplacementHash) -> bool {
+    if !NVIDIA_COMPUTE.contains(&hash) {
+        return false;
+    }
+    static ASKED: OnceLock<Option<String>> = OnceLock::new();
+    let asked = ASKED.get_or_init(|| std::env::var("LARP_NVIDIA_COMPUTE").ok());
+    !nvidia_compute_on(larp_shader::emit::host_nvidia(), asked.as_deref())
 }
 
 fn face_rig_supported(amd: bool, wine: bool, wave: u32, null: u32, heap_view: u32) -> bool {
@@ -587,7 +641,7 @@ impl Replacements {
     /// must agree. A missing or refused sidecar never falls back to -O3.
     fn active(&self, key: ReplacementKey, use_od: bool) -> Option<&File> {
         let base = self.files.get(&key)?;
-        if amd_leaves_program_to_title(key.0) || fog_left_to_title(key.0) {
+        if amd_leaves_program_to_title(key.0) || fog_left_to_title(key.0) || nvidia_compute_left_to_title(key.0) {
             return None;
         }
         // rr-raw:begin
@@ -697,6 +751,9 @@ impl Replacements {
                 hash.update(&[u_reg, slot, shape]);
                 hash.update(&entry.to_le_bytes());
             }
+            hash.update(&[u8::from(file.view_heap_end.is_some())]);
+            hash.update(&file.view_heap_end.unwrap_or(0).to_le_bytes());
+            hash.update(&[file.extra_sampler.unwrap_or(255)]);
             match &file.interface {
                 Some(iface) => {
                     hash.update(&[1]);
@@ -874,10 +931,12 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                     return Err(format!("a .srvs declaration with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
                 match read_srvs(&path) {
-                    Ok((shift_dword, srvs)) => {
+                    Ok((shift_dword, srvs, heap, sampler)) => {
                         let f = files.get_mut(&key).expect("checked above");
                         f.srv_shift_dword = Some(shift_dword);
                         f.srvs = srvs;
+                        f.view_heap_end = heap;
+                        f.extra_sampler = sampler;
                         Ok(())
                     }
                     Err(why) => {
@@ -1096,13 +1155,22 @@ fn cbvs_of(text: &str) -> Result<Vec<(u8, u8, u32)>, String> {
 /// - `shift <user_data_dword>` (required once; holds packed 2-bit 4-byte biases);
 /// - `<t_reg> <table_root_slot> <entry_index> <max_bytes>` (decimal; `#` begins a comment),
 ///   `t_reg` in `PROMOTED_SRV_BASE..PROMOTED_SRV_BASE + 16`, `max_bytes` in `16..=65536`.
-fn read_srvs(path: &Path) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
+/// - `heap <last>`: the program indexes the view heap up to that title slot.
+/// - `sampler <n>`: add a point sampler with a transparent border at `s<n>`.
+fn read_srvs(path: &Path) -> Result<(u32, Vec<(u8, u8, u32, u32)>, Option<u32>, Option<u8>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("unreadable: {e}"))?;
-    srvs_of(&text)
+    srvs_decl(&text)
 }
 
 fn srvs_of(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
+    let (shift, roots, _, _) = srvs_decl(text)?;
+    Ok((shift, roots))
+}
+
+fn srvs_decl(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>, Option<u32>, Option<u8>), String> {
     let mut shift_dword: Option<u32> = None;
+    let mut heap: Option<u32> = None;
+    let mut sampler: Option<u8> = None;
     let mut out: Vec<(u8, u8, u32, u32)> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or_default().trim();
@@ -1110,7 +1178,10 @@ fn srvs_of(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
             continue;
         }
         let bad = |what: &str| {
-            format!("line {}: {what} (expected `shift <dword>` or `<t_reg> <table_slot> <entry> <max_bytes>`)", n + 1)
+            format!(
+                "line {}: {what} (expected `shift <dword>`, `heap <last>`, `sampler <n>` or `<t_reg> <table_slot> <entry> <max_bytes>`)",
+                n + 1
+            )
         };
         let parts: Vec<&str> = line.split_whitespace().collect();
         if let ["shift", dw] = parts.as_slice() {
@@ -1120,6 +1191,20 @@ fn srvs_of(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
             }
             if shift_dword.replace(dw).is_some() {
                 return Err(bad("shift dword declared twice"));
+            }
+            continue;
+        }
+        if let ["heap", last] = parts.as_slice() {
+            let last: u32 = last.parse().map_err(|_| bad("heap last slot not a decimal number"))?;
+            if heap.replace(last).is_some() {
+                return Err(bad("heap declared twice"));
+            }
+            continue;
+        }
+        if let ["sampler", n] = parts.as_slice() {
+            let n: u8 = n.parse().map_err(|_| bad("sampler number out of range"))?;
+            if sampler.replace(n).is_some() {
+                return Err(bad("sampler declared twice"));
             }
             continue;
         }
@@ -1148,13 +1233,10 @@ fn srvs_of(text: &str) -> Result<(u32, Vec<(u8, u8, u32, u32)>), String> {
         }
         out.push((t_reg, slot, entry, max_bytes));
     }
-    if out.is_empty() {
-        return Err("it declares no root SRV".to_owned());
-    }
     let Some(shift) = shift_dword else {
         return Err("missing `shift <dword>` line".to_owned());
     };
-    Ok((shift, out))
+    Ok((shift, out, heap, sampler))
 }
 
 /// Tier-3 1-DWORD descriptor-table SRVs a `.tsrvs` sidecar declares (`space2`).
@@ -1248,6 +1330,9 @@ fn tuavs_of(text: &str) -> Result<Vec<(u8, u8, u32, u8)>, String> {
         let slot: u8 = slot_s.parse().map_err(|_| bad("root parameter slot out of range"))?;
         let entry: u32 = entry_s.parse().map_err(|_| bad("entry index out of range"))?;
         let shape: u8 = match shape_s {
+            "raw" => 11,
+            "buf" => 10,
+            "bufu" => 10 | 0x80,
             "tex1d" => 1,
             "tex1du" => 1 | 0x80,
             "tex2d" => 2,
@@ -1369,6 +1454,8 @@ fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), Strin
         cbvs: Vec::new(),
         srvs: Vec::new(),
         srv_shift_dword: None,
+        view_heap_end: None,
+        extra_sampler: None,
         tsrvs: Vec::new(),
         tsrv_shift_dword: None,
         tuavs: Vec::new(),
@@ -1437,7 +1524,7 @@ fn declared(host: &HostShader, b: &Binding, register: u32) -> bool {
         }
         // A typed UAV: a promoted table UAV (`.tuavs`), at its register.
         6 => table(&host.promoted_table_uavs),
-        7 => root(&host.root_uavs),
+        7 => root(&host.root_uavs) || table(&host.promoted_table_uavs),
         1 => b.space == SAMPLER_SPACE && (register as usize) < host.static_samplers.len(),
         _ => false,
     }
@@ -1595,8 +1682,52 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
             && b.space == ROOT_CBV_SPACE
             && (b.lower..=b.upper).contains(&u32::from(larp_shader::emit::SLOT_SHIFTS))
     });
-    if !binds_shifts {
+    if !binds_shifts && file.view_heap_end.is_none() {
         with.root_srvs.retain(|&s| s != larp_shader::emit::SLOT_SHIFTS);
+    }
+    if let Some(last) = file.view_heap_end {
+        let title_end = larp_shader::emit::heap_view_slot().saturating_sub(1);
+        if last != title_end {
+            REFUSED.fetch_add(1, Relaxed);
+            tracing::warn!(
+                hash,
+                stage,
+                file = %file.path.display(),
+                last,
+                title_end,
+                "shader replacement refused: .srvs heap end is not the title's last slot; the translation is used"
+            );
+            return None;
+        }
+        if !with.root_srvs.contains(&larp_shader::emit::SLOT_SHIFTS) {
+            with.root_srvs.push(larp_shader::emit::SLOT_SHIFTS);
+        }
+    }
+    if let Some(n) = file.extra_sampler {
+        let next = with.static_samplers.len();
+        if next == usize::from(n) {
+            with.static_samplers.push(larp_shader::emit::StaticSampler {
+                filter: 0,
+                address: [4, 4, 4],
+                mip_lod_bias: 0.0,
+                max_anisotropy: 1,
+                comparison: 1,
+                border: 0,
+                min_lod: 0.0,
+                max_lod: 12.0,
+            });
+        } else if next <= usize::from(n) {
+            REFUSED.fetch_add(1, Relaxed);
+            tracing::warn!(
+                hash,
+                stage,
+                file = %file.path.display(),
+                sampler = n,
+                next,
+                "shader replacement refused: .srvs sampler is not the next static sampler; the translation is used"
+            );
+            return None;
+        }
     }
     let binds_tables = file.bindings.iter().any(|b| {
         b.kind == 4
@@ -1612,7 +1743,9 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
         }
         with.promoted_cbvs.push((b_reg, table_slot, entry));
     }
-    let needs_raw_shift = !file.srvs.is_empty() || file.tsrvs.iter().any(|&(_, _, _, sh)| sh == 11);
+    let needs_raw_shift = file.srv_shift_dword.is_some()
+        || !file.srvs.is_empty()
+        || file.tsrvs.iter().any(|&(_, _, _, sh)| sh == 11);
     if needs_raw_shift {
         let Some(shift_dw) = file.srv_shift_dword.or(file.tsrv_shift_dword) else {
             REFUSED.fetch_add(1, Relaxed);
@@ -1912,6 +2045,17 @@ mod tests {
         assert!(fog_replacements_on(true, Some("1")));
         assert_eq!(FOG_PROGRAMS[0].0, 0x8bbc_bda6_008e_aa37);
         assert_eq!(FOG_PROGRAMS[1].0, 0x915e_d81e_a580_a276);
+    }
+
+    #[test]
+    fn nvidia_compute_replacements_run_on_nvidia_unless_turned_off() {
+        use super::{NVIDIA_COMPUTE, nvidia_compute_on};
+        assert!(nvidia_compute_on(true, None));
+        assert!(!nvidia_compute_on(false, None));
+        assert!(!nvidia_compute_on(true, Some("0")));
+        assert!(!nvidia_compute_on(false, Some("1")));
+        assert_eq!(NVIDIA_COMPUTE.len(), 25);
+        assert!(NVIDIA_COMPUTE.contains(&super::ReplacementHash(0x7188_3e40_620a_567a)));
     }
 
     #[test]
@@ -2235,6 +2379,8 @@ mod tests {
             cbvs: Vec::new(),
             srvs: Vec::new(),
             srv_shift_dword: None,
+            view_heap_end: None,
+            extra_sampler: None,
             tsrvs: Vec::new(),
             tsrv_shift_dword: None,
             tuavs: Vec::new(),
@@ -2457,9 +2603,7 @@ mod tests {
             "",
             "# nothing\n",
             "0 1 16",
-            "0 1 16 raw",
             "0 1 16 texcube",
-            "0 1 16 buf",
             "256 1 16 tex2d",
             "0 1 16 tex2d\n0 1 17 tex2d",
             "u0 1 16 tex2d",
@@ -2469,6 +2613,19 @@ mod tests {
         let lines = |n: u32| (0..n).map(|k| format!("{k} 1 {k} tex2d\n")).collect::<String>();
         assert_eq!(super::tuavs_of(&lines(16)).map(|v| v.len()), Ok(16));
         assert!(super::tuavs_of(&lines(17)).is_err());
+        assert_eq!(super::tuavs_of("0 0 4 raw\n1 0 3 buf\n"), Ok(vec![(0, 0, 4, 11), (1, 0, 3, 10)]));
+    }
+
+    #[test]
+    fn srvs_sidecar_accepts_heap_and_sampler_lines() {
+        let (shift, roots, heap, sampler) =
+            super::srvs_decl("sampler 0\nshift 6\nheap 606782\n128 1 0 16\n").unwrap();
+        assert_eq!(shift, 6);
+        assert_eq!(roots, vec![(128, 1, 0, 16)]);
+        assert_eq!(heap, Some(606782));
+        assert_eq!(sampler, Some(0));
+        let (shift, roots, heap, sampler) = super::srvs_decl("shift 10\nheap 606782\n").unwrap();
+        assert_eq!((shift, roots, heap, sampler), (10, vec![], Some(606782), None));
     }
 
     #[test]
@@ -2528,6 +2685,8 @@ mod tests {
             cbvs,
             srvs: Vec::new(),
             srv_shift_dword: None,
+            view_heap_end: None,
+            extra_sampler: None,
             tsrvs: Vec::new(),
             tsrv_shift_dword: None,
             tuavs,
@@ -2572,13 +2731,38 @@ mod tests {
         ] {
             let cbvs = super::read_cbvs(&replace_dir.join(format!("{hash}.compute.cbvs")))
                 .unwrap_or_else(|e| panic!("{hash}.cbvs: {e}"));
-            let (_, srvs) = super::read_srvs(&replace_dir.join(format!("{hash}.compute.srvs")))
+            let (_, srvs, _, _) = super::read_srvs(&replace_dir.join(format!("{hash}.compute.srvs")))
                 .unwrap_or_else(|e| panic!("{hash}.srvs: {e}"));
             let (_, tsrvs) = super::read_tsrvs(&replace_dir.join(format!("{hash}.compute.tsrvs")))
                 .unwrap_or_else(|e| panic!("{hash}.tsrvs: {e}"));
             let tuavs = super::read_tuavs(&replace_dir.join(format!("{hash}.compute.tuavs")))
                 .unwrap_or_else(|e| panic!("{hash}.tuavs: {e}"));
             assert!(!cbvs.is_empty() && !srvs.is_empty() && !tsrvs.is_empty() && !tuavs.is_empty());
+        }
+        for hash in super::NVIDIA_COMPUTE {
+            let stem = format!("{hash}.compute");
+            let hlsl = replace_dir.join(format!("{stem}.hlsl"));
+            assert!(hlsl.is_file(), "{}", hlsl.display());
+            for ext in ["cbvs", "srvs", "tsrvs", "tuavs"] {
+                let path = replace_dir.join(format!("{stem}.{ext}"));
+                if !path.is_file() {
+                    continue;
+                }
+                match ext {
+                    "cbvs" => {
+                        super::read_cbvs(&path).unwrap_or_else(|e| panic!("{stem}.cbvs: {e}"));
+                    }
+                    "srvs" => {
+                        super::read_srvs(&path).unwrap_or_else(|e| panic!("{stem}.srvs: {e}"));
+                    }
+                    "tsrvs" => {
+                        super::read_tsrvs(&path).unwrap_or_else(|e| panic!("{stem}.tsrvs: {e}"));
+                    }
+                    _ => {
+                        super::read_tuavs(&path).unwrap_or_else(|e| panic!("{stem}.tuavs: {e}"));
+                    }
+                }
+            }
         }
     }
 }
