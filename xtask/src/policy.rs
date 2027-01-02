@@ -97,6 +97,22 @@ const SOURCE_DATA_TABLES: &[&str] = &[
     "third-party/opus-1.5.2/celt/entcode.c",
 ];
 
+/// The project's own icons and logos, kept together in `icons`. Each is named: any other picture there is refused.
+const OWN_ICONS: &[&str] = &[
+    "icons/older/launcher-checkout.ico",
+    "icons/older/launcher-checkout.png",
+    "icons/older/launcher-installed.ico",
+    "icons/older/launcher-installed.png",
+    "icons/omega.png",
+    "icons/overlay/omega_logo.png",
+    "icons/overlay/omega_logo.rgba",
+    "icons/runner-launcher/icon.ico",
+    "icons/runner-launcher/icon.png",
+    "icons/runner-launcher/virage-icon.png",
+    "icons/with-background/icon.png",
+    "icons/with-background/icon.webp",
+];
+
 /// Signatures of formats that must never be committed.
 const FORBIDDEN_MAGIC: &[(&[u8], &str)] = &[
     (b"MZ", "PE executable"),
@@ -216,6 +232,13 @@ pub fn check(path: &str, content: &[u8]) -> Vec<String> {
             vec!["the Omega logo must be a 256×256 PNG no larger than 64 KiB".to_owned()]
         };
     }
+    if OWN_ICONS.contains(&path) {
+        return if content.len() <= MAX_FILE_SIZE {
+            Vec::new()
+        } else {
+            vec![format!("an icon of {} bytes exceeds the {MAX_FILE_SIZE}-byte limit", content.len())]
+        };
+    }
     let mut problems = Vec::new();
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
@@ -316,6 +339,13 @@ mod tests {
         assert!(check(".gitignore", b"/target/\n").is_empty());
         assert!(check("docs/images/card.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n").is_empty());
         assert!(check(".githooks/pre-commit", b"#!/bin/sh\n").is_empty());
+    }
+
+    #[test]
+    fn accepts_only_the_named_icons() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR";
+        assert!(check("icons/omega.png", png).is_empty());
+        assert!(!check("icons/other.png", png).is_empty());
     }
 
     #[test]

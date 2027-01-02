@@ -29,6 +29,9 @@ In any form (files, string literals, fixtures, snapshots, docs):
 launcher and the runner's window. The policy permits this exact path as a
 256×256 PNG up to 64 KiB.
 
+The copies of our icons and logos in `icons/` are permitted by name (`OWN_ICONS` in `xtask/src/policy.rs`); add a
+new one there.
+
 ## BCPack format exception
 
 `runner/source/crates/larp-formats/src/bcpack/bcpack-tables.bin`: the constant tables of the
