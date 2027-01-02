@@ -5,6 +5,10 @@ and are part of it are out of date on that point only; whether each fix works is
 `shaderCacheRevision` is 4 and the shader manifest no longer covers the sources ("verified table" is gone) until it is
 regenerated.
 
+## AMD title shaders (2 January)
+
+On an AMD card the NVIDIA-shaped replacements for sun shadows, particle lighting and the ray-tile sort stay unused, so the title's translation runs. `LARP_AMD_REPLACE_EXCLUDE=0` keeps the replacements. NVIDIA is unchanged. Not compiled on this Linux check, and not played. Next: a Windows runner build, then an AMD play log that the three programs are translated, and that `LARP_AMD_REPLACE_EXCLUDE=0` still replaces them.
+
 ## F1 frame generation (1 January)
 
 The launcher coverage test failed because F1 lacked `OMEGA_MFG_UNLOCK`. Added the
