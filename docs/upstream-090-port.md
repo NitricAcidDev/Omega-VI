@@ -1,5 +1,8 @@
 # Runner NG on upstream 0.9.0 (22 December 2026)
 
+This page records the 22 December move. The current base is 0.9.1, edited in
+`runner/source` ([0.9.1 notes](upstream-091-port.md)). There are no patch files.
+
 Runner NG's base moved from upstream v0.7.3 to v0.9.0 (`e71f45ab`, 642 commits,
 licence still GPL-3.0). Back-porting single fixes stopped making sense: the
 memory, submission and ray tracing work of 0.7.4 to 0.9.0 builds on itself.
@@ -23,10 +26,12 @@ older note means the 0.7.3 set, which is in the Git history before this change.
 | 350 saves, photos, presence, first person | Photo Studio, Discord, play time, first-person camera, Sandbox saves |
 | 360 runner program | Mods, launch options, Sandbox achievements, reflection tuning |
 
-The base is downloaded from the upstream's own server, which its website links
-to. Its 0.7.3 and 0.9.0 commits are the same ones as before.
+On 22 December the base was downloaded from the upstream's own server. The
+current tree keeps the source in `runner/source` and GitHub builds from that
+tree ([release](release.md)).
 
-A new fix goes in a patch of its own with the next free number (361 on).
+A new fix then went in a patch of its own with the next free number (361 on).
+A new fix now is an edit under `runner/source`.
 
 ## Dropped, because the upstream now has it
 

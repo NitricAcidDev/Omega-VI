@@ -3,10 +3,11 @@
 Keyboard and mouse players use [Omega native keys](native-keyboard-mouse.md), on by default from
 Stable 4.0.0. The controls below apply with native keys switched off and in VI-MP and ReVIvedMP.
 
-These ship from the repository: `runner/patches/310-controls-and-prompts.patch` (runner and F1),
+These ship from the repository: the runner source under `runner/source` (runner and F1),
 `tools/omega-launcher/ui/catalog.js` (launcher Controls page) and `Web/Backend.F1.cs`
 (the file the launcher writes when none exists). A fresh install and "reset to defaults" give
-exactly this. Saved bindings.ini files are never rewritten.
+exactly this. Saved bindings.ini files are never rewritten. Older notes named
+`runner/patches/310-controls-and-prompts.patch`; that file is gone.
 
 | Control | Default |
 | --- | --- |
@@ -64,10 +65,10 @@ routing (patch 175).
 
 Photo Studio saves (Pictures\Omega VI\<game>, with native keys too) are the frame the game presented, at the output resolution, with the upscaler and every post effect in it and none of the runner's panels (FPS line, menus). `OMEGA_PHOTO_EXPORT_FRAME=0` goes back to copying the window. Runner patch 151; the read-back approach follows the upstream project's photo export (credit in the README).
 
-More native keys (`runner/patches/153`, `NativeActions = 1`): V camera view (hold V for the cinematic camera), B look behind in vehicles, Period and Comma next and previous radio station, Z holster or unholster, Mouse4 previous weapon on foot (same as wheel up). Each is a line in bindings.ini (`CameraView`, `LookBehind`, `RadioNext`, `RadioPrev`, `Holster`, `PrevWeapon`) and `none` turns it off. None of these keys is used by another default. They attach to the game's own inputs by name; if the game has no input with that name the key does nothing and the runner log does not list it as bound. The prompts still show the pad button's own key until each is checked in game.
+More native keys (`NativeActions = 1` in `runner/source`): V camera view (hold V for the cinematic camera), B look behind in vehicles, Period and Comma next and previous radio station, Z holster or unholster, Mouse4 previous weapon on foot (same as wheel up). Each is a line in bindings.ini (`CameraView`, `LookBehind`, `RadioNext`, `RadioPrev`, `Holster`, `PrevWeapon`) and `none` turns it off. None of these keys is used by another default. They attach to the game's own inputs by name; if the game has no input with that name the key does nothing and the runner log does not list it as bound. The prompts still show the pad button's own key until each is checked in game.
 
-Patch 154 tried to give the phone camera's Grid and Selfie their own keys (C and Caps Lock) but keyed it on the game's menu accept, which is also live in ordinary play, so it broke Focus (Caps pressed only the right stick click). `runner/patches/161` undoes it: Caps Lock is always the Focus toggle (both stick clicks). The Selfie prompt on the phone camera has no separate key yet; it needs a real phone-camera signal first.
+An earlier change tried to give the phone camera's Grid and Selfie their own keys (C and Caps Lock) but keyed it on the game's menu accept, which is also live in ordinary play, so it broke Focus (Caps pressed only the right stick click). That was undone: Caps Lock is always the Focus toggle (both stick clicks). The Selfie prompt on the phone camera has no separate key yet; it needs a real phone-camera signal first.
 
-Detonate (`runner/patches/200`): G is the native shortcut for detonation and scoped detonation. It does not send D-pad Right or Quick Throw. The existing `QuickThrow` key in `bindings.ini` continues to configure the detonate shortcut. D-pad Right prompts use the regular D-pad binding because the same icon is used for the partner menu, vehicle indicator and detonation.
+Detonate: G is the native shortcut for detonation and scoped detonation. It does not send D-pad Right or Quick Throw. The existing `QuickThrow` key in `bindings.ini` continues to configure the detonate shortcut. D-pad Right prompts use the regular D-pad binding because the same icon is used for the partner menu, vehicle indicator and detonation.
 
-Radio wheel rows (`runner/patches/163`): in the radio wheel the mouse wheel and W and S move up and down through its rows (Vehicle, Radio, On Demand) on the right stick's up and down, and A and D keep stepping the stations. `OMEGA_RADIO_WHEEL_ROWS=0` gives the mouse wheel back the station triggers.
+Radio wheel rows: in the radio wheel the mouse wheel and W and S move up and down through its rows (Vehicle, Radio, On Demand) on the right stick's up and down, and A and D keep stepping the stations. `OMEGA_RADIO_WHEEL_ROWS=0` gives the mouse wheel back the station triggers.

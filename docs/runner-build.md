@@ -43,8 +43,8 @@ An installed build is a *slot*, a folder in `%LOCALAPPDATA%\Omega\Omega-RunnerNG
 `current.txt` names the selected one. A build made here, or installed on Nightly, is
 `Omega-RunnerNG-V<commit count>+<commit>`; a release installed on Stable is
 `Omega-RunnerNG-V<release>`; a taken name gets `-2`, `-3` and so on. Releases up to 3.1.0 keep
-the older `v063-<hash>-<id>` names, which their launchers expect. The hash is the manifest's
-fingerprint (the base commit, any extra sources, and every patch file's hash). It is recorded in
+the older `v063-<hash>-<id>` names, which their launchers expect. The hash is the source tree's
+fingerprint (`runner/source`, uncommitted edits included). It is recorded in
 the slot's `installed.json`, so `-IfChanged` can tell nothing changed. The runner’s Windows version comes from
 VersionPrefix in the launcher project. Changing that version also changes the
 build receipt, so the next build refreshes the executable version before packaging.
@@ -108,7 +108,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\Test-RunnerBui
 ```
 
 They build throw-away git repositories (no network, no compiler) and check: the real manifest and
-patch numbering, the fingerprint against the earlier builder's formula, sets and sources turning
+that the plan builds `runner/source` with no patches, leftover patch-set numbering used only by
+the tests, the fingerprint against the earlier builder's formula, sets and sources turning
 on and off, a patched tree built from a base plus an overlay (copy and cherry-pick) and left
 untouched by a rerun, the build-folder and slot handling, the old script path and old switch
 names, the settings and cache-folder renames, and that file names and text carry no upstream

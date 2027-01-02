@@ -136,15 +136,12 @@ Look for `shader skipped` and `pipeline refused` in the warm-up log to
 distinguish translation failures from host pipeline creation failures.
 
 The start waits for the pipelines the game is known to use and makes the rest
-behind the game (patch 211). `OMEGA_PIPELINE_EARLY_START=0` waits for all of
+behind the game. `OMEGA_PIPELINE_EARLY_START=0` waits for all of
 them. Warm-up also makes the needed ones; `OMEGA_PREPARE_PIPELINES=0` leaves
-them to the game. Patch 210 changes the names in the shader cache once, so
-`shaderCacheRevision` is 2.
+them to the game. `shaderCacheRevision` in `runner/manifest.json` is 4.
 
-Use the Legacy launcher for comparison while verifying the start screen,
-F1, F3 and multiplayer in the default runner.
 Compare the same scene and graphics settings with Frame
-Generation off before attributing FPS or rendering changes to the port.
+Generation off before attributing FPS or rendering changes to a runner change.
 
 On 13 December at 23:06, Runner NG build 54b9ff46 loaded all six prompt
 styles and reached a Kerosene Sandbox play session. The earlier build
@@ -154,13 +151,13 @@ The headless prompt suite also covered all six styles.
 
 ## Discord presence
 
-The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Omega VI") and a **Download Omega VI** button that opens the repository's releases page (`patch 94`, `crates/larp-hle/src/discord.rs`). It talks to the Discord app's local pipe, so nothing is sent unless Discord is open, and Discord clears it when the game closes.
+The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Omega VI") and a **Download Omega VI** button that opens the repository's releases page (`crates/larp-hle/src/discord.rs`). It talks to the Discord app's local pipe, so nothing is sent unless Discord is open, and Discord clears it when the game closes.
 
 - **Switch:** `discord_presence` (on by default) in settings.ini, **Discord presence** on the Display page of F1 and in the launcher's Display settings. Both change it live while the game runs (the runner reads settings.ini every half second for this one option). `OMEGA_DISCORD=0` turns it off for a run.
-- **Dynamic to the running title (`patch 95`):** the title's name comes from its `MicrosoftGame.config`, and the large picture is its store art, looked up once at start in Microsoft's public catalog by the manifest's store id (`curl.exe`, an https address Discord shows directly; nothing is uploaded). It falls back to `large_image` of `discord.ini`, then the Omega VI icon. The small picture is the Omega VI icon, an https address in this repository (`branding/omega.png`), so no art needs uploading to Discord. `art_lookup = 0` in `discord.ini` skips the lookup.
+- **Dynamic to the running title:** the title's name comes from its `MicrosoftGame.config`, and the large picture is its store art, looked up once at start in Microsoft's public catalog by the manifest's store id (`curl.exe`, an https address Discord shows directly; nothing is uploaded). It falls back to `large_image` of `discord.ini`, then the Omega VI icon. The small picture is the Omega VI icon, an https address in this repository (`branding/omega.png`), so no art needs uploading to Discord. `art_lookup = 0` in `discord.ini` skips the lookup.
 - **Application id:** Discord only shows presence for a registered application. The Omega VI application's id (public, not a secret) is `DEFAULT_APP_ID` in `discord.rs`, so every install has it. `OMEGA_DISCORD_APP_ID` or `app_id = <id>` in `%LOCALAPPDATA%\Omega\discord.ini` overrides it. The big "Playing …" text is the application's name, so the title's name shows on the line under it.
 - **`discord.ini` keys** (all optional): `app_id`, `large_image`, `small_image`, `small_text` (`Using Omega VI`), `button_label`, `button_url` (HTTPS only), `art_lookup`, `show_server`, `show_players`.
-- **What the two text lines say (`patch 127`):** the mode first, then who is playing with you.
+- **What the two text lines say:** the mode first, then who is playing with you.
 
   | Mode | First line | Second line |
   | --- | --- | --- |
@@ -172,7 +169,10 @@ The runner shows "Playing <title>" on Discord with the Omega VI icon ("Using Ome
   The launcher names the mode in `OMEGA_PRESENCE_MODE` (`story`, `sandbox`, `vimp`, `revived`); a runner started without it works the mode out from `OMEGA_SINGLE_MODE`, `OMEGA_SANDBOX`, `VIMP_CONFIG`, `OMEGA_REVIVED_RUNNER` and . A save folder moved for Single Player is not a multiplayer mode. For the two mods that log who is in, the runner reads the mod's own log every 3 s while the presence is on (`OMEGA_PRESENCE_LOG_DIR`: VI-MP's `session-mods` folder, ReVIved's `sessions` folder) and updates Discord when the text changed, at most every 5 s. VI-MP's count is the player itself plus the named players its log has shown and not dropped; ReVIved's is the join/leave list of its client log. Both are best effort: a mod that stops logging leaves the last count.
 - **Privacy:** only the mode, a server name and a count leave the PC. Player names, addresses, ports, file paths and account names are never read into the text. A server name that looks like an IPv4 or IPv6 address, `host:port`, a host name with dots, `localhost`, a mail address or a path is dropped (VI-MP then shows only the count), control characters are removed and the name is cut to 40 characters. `show_server = 0` and `show_players = 0` in `discord.ini` hide either part; the `discord_presence` switch (and `OMEGA_DISCORD=0`) still turns the whole presence off.
 
-## Runner NG update recovery
+## Runner NG update recovery (history)
+
+These notes describe the patch-file builder. The current runner is edited in
+`runner/source`; there is no `runner/patches` directory.
 
 On 18 December 2026, the stack `39fc1e5ead6558e9` failed at line 31969.
 Patches 155 and 156 had invalid hunk lengths and stale context. Regenerating
@@ -184,48 +184,47 @@ Gameplay performance remains unmeasured.
 
 On 15 December 2026, `git apply --cached --whitespace=error-all` rejected
 line 22181 of `patches-271f2a3602f346fc.patch` before Cargo started. The last
-hunk of `runner/patches/091-single-player-ground-and-direct-start.patch` added
+hunk of the then-current `091-single-player-ground-and-direct-start.patch` added
 only a blank line after the closing brace of `crates/larp-gpu/src/overlay/start.rs`.
 Removing that hunk changed the stack hash to `2587eb608205e62d`.
 
 On Windows x64, `scripts/Build-OmegaRunnerNG.ps1 -IfChanged` applied the corrected
 stack to `8ae22b0` with strict whitespace checks, compiled the release,
-ran the graphics catalog check and activated the new slot. For a similar
-failure, locate the offending hunk in the source patch. The updater generates
-the combined patch again on each build.
+ran the graphics catalog check and activated the new slot.
 
 ## Changes by release
 
 ### Base 0.9.1 (23 December)
 
-Runner NG is now built on upstream 0.9.1. See [the port notes](upstream-091-port.md).
+Runner NG is built on upstream 0.9.1, edited in `runner/source`. See [the port notes](upstream-091-port.md).
 
-### Base 0.9.0 (22 December)
+### Base 0.9.0 (22 December, history)
 
-Runner NG is now built on upstream 0.9.0 with seven patches by topic. Which
+Runner NG moved to upstream 0.9.0 with seven patches by topic. Which
 earlier patch went where, and which the upstream replaced, is in
 [the port notes](upstream-090-port.md). The sections below describe the 0.7.3
-patches by their old numbers.
+patches by their old numbers. Those files are gone; the behaviour lives in
+`runner/source` where it was kept.
 
-### GPU defaults (patch 92)
+### GPU defaults (patch 92, history)
 
-Patch 92 turns on three GPU-side changes that upstream 0.7.3 ships off or never
-trims, each with an off switch: narrower barrier waits
+Patch 92 turned on three GPU-side changes that upstream 0.7.3 shipped off or never
+trimmed, each with an off switch: narrower barrier waits
 (`OMEGA_SCOPED_BARRIERS=0` off), batched texture detiling
 (`OMEGA_BATCH_DETILE=0` off), and freeing the standby Super Resolution
 feature while the card is at 90 % of its memory budget, which stops 4K spill
 into PC memory (`OMEGA_SR_STANDBY_SQUEEZE=0` off). Untimed: the owner tests
 it in play; if a flicker or stall appears, set the switch to 0 and report which.
 
-### Finer early submission (patch 93)
+### Finer early submission (patch 93, history)
 
-Patch 93 makes send-as-prepared split a submission into up to 3 groups of
+Patch 93 made send-as-prepared split a submission into up to 3 groups of
 256-weight steps whatever the CPU's thread count (upstream uses 2 groups and
 512 on 12 threads or fewer), to cut the 2.6 ms a frame the card idles waiting
 for an unsent submission at 4K. `OMEGA_SEND_FINE=0` restores upstream values;
 `LARP_SEND_AS_PREPARED_PARTS` and `..._MIN_WEIGHT` still override. Untimed.
 
-### Idle-gap patches 101-103 (overnight 16 December)
+### Idle-gap patches 101-103 (overnight 16 December, history)
 
 Three patches from the FPS revamp plan (card idle gaps, no picture change).
 Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
@@ -244,7 +243,7 @@ Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
   the wider sync scope around the RCAS dispatch; `OMEGA_THIN_EARLY_BOOST=0`
   stops boosting a thin-list owner's priority before its list closes.
 
-### Shader and decode fixes (patches 149 and 202-206, 21 December)
+### Shader and decode fixes (patches 149 and 202-206, 21 December, history)
 
 - **202 Shader exchange off**: `LARP_PINGPONG_EXCHANGE` is now off unless set
   to `1`. Upstream turned it off after reports of doubled and smeared
@@ -264,11 +263,10 @@ Each change has an off switch (`NAME=0`). Untimed; the owner tests in play.
   a lock that most calls no longer need, and a faster search for changed
   bytes in shadowed buffers. No separate timing exists.
 
-202 and 204 change what the translator writes, so `shaderCacheRevision` in
-`runner/manifest.json` went up. The first start after this update prepares
-the shaders again.
+202 and 204 changed what the translator wrote, so `shaderCacheRevision` in
+`runner/manifest.json` went up at the time. The current revision is 4.
 
-### Reflection tuning off by default (patch 208, 22 December)
+### Reflection tuning off by default (patch 208, 22 December, history)
 
 `OMEGA_RT_DENOISE` and `OMEGA_RT_DENOISE_HISTORY` are off unless set to `1`,
 so the title keeps its own reflection denoising, history and trace distance.

@@ -1,6 +1,6 @@
 # Where the debug and diagnostic settings are
 
-A short map, written 15 December 2026 from the launcher catalog (`tools/omega-launcher/ui/catalog.js`), the Runner NG patches (`runner/patches/*.patch`) and the upstream upstream 0.7.3 docs. Nothing here needs the game to be run to read it.
+A short map, written 15 December 2026 from the launcher catalog (`tools/omega-launcher/ui/catalog.js`), the runner source in `runner/source` and the upstream docs. Nothing here needs the game to be run to read it. The 15 December text named `runner/patches`; those files are gone.
 
 ## The four places
 
@@ -9,9 +9,9 @@ A short map, written 15 December 2026 from the launcher catalog (`tools/omega-la
 | **F1 menu** (in game) | F1 | Picture, frame generation, controls, display. Most rows write `settings.ini` and take effect live or on a frame reset; rows that need a restart say so. |
 | **Launcher settings** | Launcher → the settings pages (Picture, Screen effects, Lighting, Memory, Frame generation, Display and info, Stats panel, Controls, Tools, **Advanced**, Runner and launch, Folders) | The same options as `OMEGA_*` values the launcher passes to the runner at start. A row marked *live* also changes while the game runs. |
 | **Developer tools card** | Launcher → About, only in the developer launcher (the one inside a Git checkout) | The checkout's branch and commit, **Omega checkout**, **Runner folder** and **Inspect launcher** (the inspector for the launcher's page). |
-| **Environment switches** | Set before launch (PowerShell `$env:NAME = 'value'`), or via the launcher row that writes them | `OMEGA_*` (Omega's patches), `LARP_*` (upstream runner and larp). Omega's patches name their off switch in the patch file and in `docs/current-issues.md`. |
+| **Environment switches** | Set before launch (PowerShell `$env:NAME = 'value'`), or via the launcher row that writes them | `OMEGA_*` (Omega's runner changes), `LARP_*` (upstream runner and larp). Off switches are named in `runner/source` and in `docs/current-issues.md`. |
 
-`settings.ini` and `bindings.ini` sit in the runner folder under `%LOCALAPPDATA%\Omega` (Storage location in the launcher moves it). The runner reads settings.ini again every half second for live options such as `discord_presence`.
+`settings.ini` and `bindings.ini` sit at the profile root under `%LOCALAPPDATA%\Omega` (Storage location in the launcher moves it). The runner reads settings.ini again every half second for live options such as `discord_presence`.
 
 ## The Advanced page (Runner NG)
 
@@ -21,7 +21,7 @@ One page for the switches that are tests, measurements or off switches. Each row
 
 **See what the game is doing**
 - **F3 stats panel** (`OMEGA_PANEL`, launcher Stats panel page): FPS and frame time, resolution and frame generation, GPU, RAM and VRAM, CPU and pipelines. Turning it on also keeps the performance log. Each block has its own toggle (`OMEGA_PANEL_*`); `OMEGA_PANEL_SEE` sets see-through.
-- **F2 What limits FPS** (`OMEGA_ADVISOR`): one line saying whether the card, the CPU or unfinished shaders hold the frame rate back.
+- **F2** edits [native keys](native-keyboard-mouse.md). The old F2 advisor (`OMEGA_ADVISOR`) is not in Runner NG.
 - **FPS line** (`OMEGA_FPS_LINE`), its position (`OMEGA_HUD_SIDE`), **Stats in window title** (`WindowTitleStats`).
 - **Ray tracing row of the F3 panel**: shows `Off`, `Hardware requested` or `Hardware (DXR)` (ready), so it shows whether RT really started.
 
@@ -51,6 +51,6 @@ One page for the switches that are tests, measurements or off switches. Each row
 - `CpuLimit`, `RamLimit`, `ShowPowerShell`, `AudioTrace` (Runner and launch page).
 - Folders: `F1_HOME` runner folder, `F1_CACHE` shader cache folder. A `DARNER_HOME` / `LARP_CACHE_DIR` set in Windows wins.
 
-For the full list of switches, search `runner/patches/*.patch` for `OMEGA_` and the upstream docs for `LARP_`.
+For the full list of switches, search `runner/source` for `OMEGA_` and the upstream docs for `LARP_`.
 
 - Upscaler mode default: Quality (the console picture) on both consoles since patch 100. upstream's own Series X default was Performance (half size); `OMEGA_FULL_RENDER_SCALE=0` gives that back. An explicit `upscaler_mode` in settings.ini is untouched.

@@ -5,7 +5,8 @@ the scripts, CI, and the logs and settings already on the PC. Nothing was built,
 launched, so no finding here has been reproduced in the game.
 
 Line numbers for runner code are in the source **after all 166 patches are applied**, since
-that is what gets built. The patch that holds the code is named beside each one.
+that is what was built on 11 December. The patch that holds the code is named beside each one.
+The current runner is edited in `runner/source`; those line numbers and patch names are history.
 
 ## Follow-up on 27 December
 
@@ -37,7 +38,7 @@ describe the old runner. Use the current issue list for live checks.
 
 ### 1. The sampling profiler is still on (FPS, no code change)
 
-- Where: `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`, `DARNER_PROFILE=1`.
+- Where (11 December, retired runner): `%LOCALAPPDATA%\Omega\darner\darner-settings.txt`, `DARNER_PROFILE=1`. The current graphics file is `settings.ini`.
 - Why: `docs/current-issues.md` measures it at 22 % of one core, and it suspends each
   sampled thread about 22 ms every second. The game is limited by the CPU in the city, so
   this is paid in frames.
