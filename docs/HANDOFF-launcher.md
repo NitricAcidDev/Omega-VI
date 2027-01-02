@@ -21,6 +21,9 @@ Owned content follows the upstream launcher: the two opt-in switches pass their
 specific store IDs to the runner. The launcher searches the selected game folder, including packs beside or
 under it, and shows each pack's display name from `MicrosoftGame.config`
 (`ShellVisuals DefaultDisplayName`) or the package manifest (`DisplayName`).
+If those files have no name, it reads `dlc-names.txt` in the selected folder
+or in the launcher state folder (`DLC 1=` and `DLC 2=` lines). Pack display
+names are not stored in the launcher.
 The saved switches are `OWN_DLC_1` and `OWN_DLC_2`; an older
 `OWN_ULTIMATE_EDITION` or `OWN_VICE_CITY_PACK` value is still read.
 A pack the files do not carry is hidden. If the name cannot be read, that

@@ -6,10 +6,11 @@ namespace OmegaLauncher.Web;
 /// Finds which owned-content packs the selected game folder carries, and the
 /// labels the launcher shows for them. Each pack's display name comes from
 /// MicrosoftGame.config (ShellVisuals DefaultDisplayName) or the package
-/// manifest (DisplayName), including packs beside or under that folder.
-/// When that name cannot be read, the first pack is DLC 1 and the second is
-/// DLC 2. When the files do not say which pack is present, both of those
-/// fallback labels stay visible.
+/// manifest (DisplayName), including packs beside or under that folder, or
+/// from a local dlc-names.txt beside the game or in the launcher state
+/// folder. When that name cannot be read, the first pack is DLC 1 and the
+/// second is DLC 2. When the files do not say which pack is present, both of
+/// those fallback labels stay visible.
 internal static class GameDlc
 {
     internal const string SpecialEditionLabel = "DLC 1";
@@ -21,6 +22,7 @@ internal static class GameDlc
     internal const string OwnDlc2Key = "OMEGA_OWN_DLC_2";
     internal const string LegacyOwnDlc1Key = "OMEGA_OWN_ULTIMATE_EDITION";
     internal const string LegacyOwnDlc2Key = "OMEGA_OWN_VICE_CITY_PACK";
+    internal const string LocalNamesFileName = "dlc-names.txt";
 
     internal readonly record struct Scan(
         bool Known,
@@ -42,17 +44,12 @@ internal static class GameDlc
         SpecialEditionStoreId,
         UltimateEditionStoreId,
         "SpecialEditionContent",
-        "Special Edition Content",
-        "Ultimate Edition",
     ];
 
     static readonly string[] BonusPackMarkers =
     [
         BonusPackStoreId,
         "DayOneContent",
-        "Vintage Vice City",
-        "VintageViceCity",
-        "Vintage VC Pack",
     ];
 
     const int MaxDepth = 6;
@@ -69,13 +66,16 @@ internal static class GameDlc
     static readonly Regex VisualElementsDisplayName = new(
         @"VisualElements\b[^>]*\bDisplayName\s*=\s*[""']([^""']+)[""']",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    static readonly Regex LocalNameLine = new(
+        @"^(?:DLC\s*)?([12])\s*[=:]\s*(.+)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     internal static Scan Find(string? gameDirectory)
     {
-        if (string.IsNullOrWhiteSpace(gameDirectory)) return default;
+        if (string.IsNullOrWhiteSpace(gameDirectory)) return WithLocalNames(default, null);
         try
         {
-            if (!Directory.Exists(gameDirectory)) return default;
+            if (!Directory.Exists(gameDirectory)) return WithLocalNames(default, gameDirectory);
             bool special = false, bonus = false;
             string? specialName = null, bonusName = null;
             int seen = 0;
@@ -86,11 +86,11 @@ internal static class GameDlc
             if (parent is not null)
                 ScanBeside(gameDirectory, parent, ref special, ref bonus, ref specialName, ref bonusName, ref seen);
             bool known = special || bonus;
-            return new Scan(known, special, bonus, specialName, bonusName);
+            return WithLocalNames(new Scan(known, special, bonus, specialName, bonusName), gameDirectory);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return default;
+            return WithLocalNames(default, gameDirectory);
         }
     }
 
@@ -125,6 +125,62 @@ internal static class GameDlc
 
     internal static bool OwnsDlc2(IReadOnlyDictionary<string, string> values) =>
         OwnedOn(values, OwnDlc2Key, LegacyOwnDlc2Key);
+
+    static Scan WithLocalNames(Scan scan, string? gameDirectory)
+    {
+        string? specialName = scan.SpecialEditionName;
+        string? bonusName = scan.BonusPackName;
+        ApplyLocalNames(gameDirectory, ref specialName, ref bonusName);
+        return scan with { SpecialEditionName = specialName, BonusPackName = bonusName };
+    }
+
+    static void ApplyLocalNames(string? gameDirectory, ref string? specialName, ref string? bonusName)
+    {
+        if (specialName is not null && bonusName is not null) return;
+        foreach (string path in LocalNameFiles(gameDirectory))
+        {
+            ReadLocalNameFile(path, ref specialName, ref bonusName);
+            if (specialName is not null && bonusName is not null) return;
+        }
+    }
+
+    static IEnumerable<string> LocalNameFiles(string? gameDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(gameDirectory))
+            yield return Path.Combine(gameDirectory, LocalNamesFileName);
+        string? state = Environment.GetEnvironmentVariable("OMEGA_LAUNCHER_STATE");
+        if (!string.IsNullOrWhiteSpace(state))
+        {
+            yield return Path.Combine(state, LocalNamesFileName);
+            yield break;
+        }
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA") is { Length: > 0 } path
+            ? path : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(local)) yield break;
+        yield return Path.Combine(local, "Omega", "launcher-ng", LocalNamesFileName);
+        yield return Path.Combine(local, "Omega", LocalNamesFileName);
+    }
+
+    static void ReadLocalNameFile(string path, ref string? specialName, ref string? bonusName)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length == 0 || info.Length > MaxManifestBytes) return;
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith('#') || line.StartsWith(';')) continue;
+                Match match = LocalNameLine.Match(line);
+                if (!match.Success) continue;
+                string? label = CleanLabel(match.Groups[2].Value);
+                if (label is null) continue;
+                if (match.Groups[1].Value == "1") specialName ??= label;
+                else bonusName ??= label;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     static void AdoptLegacyKey(IDictionary<string, string> values, string current, string legacy)
     {
@@ -276,11 +332,12 @@ internal static class GameDlc
     }
 
     static bool IsManifest(string name) =>
-        name.Equals("MicrosoftGame.config", StringComparison.OrdinalIgnoreCase) ||
+        !name.Equals(LocalNamesFileName, StringComparison.OrdinalIgnoreCase) &&
+        (name.Equals("MicrosoftGame.config", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("AppxManifest.xml", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("dlc", StringComparison.OrdinalIgnoreCase) ||
         name.Contains("package", StringComparison.OrdinalIgnoreCase) ||
-        name.Contains("store", StringComparison.OrdinalIgnoreCase);
+        name.Contains("store", StringComparison.OrdinalIgnoreCase));
 
     static bool LooksLikePack(string name) =>
         Matches(name, SpecialEditionMarkers) || Matches(name, BonusPackMarkers) ||

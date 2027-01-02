@@ -31,9 +31,9 @@ Keep v1.7.0 and v3.0.0 published: v2.1.0 and v3.0.1 link to their source.
 
 The owner clarified that the removed Owned content section was removed because it did not
 work, and requested the upstream implementation. The launcher lets players declare the
-editions they own; this does not verify purchases. The Game tab shows each
-pack's display name from the DLC files it finds, and falls back to DLC 1 and
-DLC 2 when that name cannot be read.
+editions they own; this does not verify purchases. The Game tab shows each pack's display name from the DLC files it finds, or
+from a local `dlc-names.txt`, and falls back to DLC 1 and DLC 2 when that
+name cannot be read. Pack display names are not stored in the launcher.
 
 ## 2 and 3. Rules, locks and coordination
 

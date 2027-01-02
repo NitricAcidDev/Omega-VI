@@ -736,7 +736,9 @@ edition or pack; the launcher forwards the upstream store IDs but does not check
 The Game tab labels those switches from the pack display name in
 `MicrosoftGame.config` (`DefaultDisplayName`) or the package manifest
 (`DisplayName`) in the selected game folder, including packs beside or
-under that folder. If that name cannot be read, the labels fall back to
+under that folder, or from a local `dlc-names.txt` in that folder or in
+the launcher state folder. Pack display names are not stored in the
+launcher. If that name cannot be read, the labels fall back to
 DLC 1 and DLC 2. A pack the game files do not carry is hidden, and both
 fallback labels stay when the DLC search cannot tell. The saved keys are
 own DLC 1 and own DLC 2; an older saved key is still read.
